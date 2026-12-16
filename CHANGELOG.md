@@ -842,6 +842,14 @@ Historical entries through v0.5.11.3 were reconstructed from the original Orbit 
 
 ## 0.8 series
 
+- **v0.8.6.0-beta.1**: Newer ChatGPT and Claude models, and clearer answers when something goes wrong.
+  - Choose GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Terra, Claude Fable 5.2 and Claude Haiku 5.5.
+  - Orbit now finds new ChatGPT models available to your account automatically.
+  - Claude has much more room for long answers, and follow-up questions can be faster and cheaper.
+  - Orbit now tells you when Claude, Grok or OpenRouter cuts an answer short or declines it.
+  - Context sizes, strengths and feature labels are corrected. ChatGPT chats set to None now use Low.
+  - Your chats, chosen models and Auto settings stay as they are.
+
 - **v0.8.5.0**: Choose your reminder app, try the new Orbit Dock overlay, and listen to any answer with Read Aloud.
   - Reminders can go to Samsung Reminder or stay in Orbit, set in Settings > Reminders or by naming one in your request.
   - Orbit Reminders can repeat daily or weekly, like "every Friday at 8 PM".

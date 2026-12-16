@@ -785,6 +785,24 @@ own, and nothing to do with the microphone.
   paragraph. Voices marked "needs internet" depend on Android's speech engine reaching the network.
   Reading stops when Orbit leaves the screen; there is no background playback or lock-screen control
 
+### Model modernization - current models, honestly described
+
+#### `0.8.6.0-beta.1` - newer models and automatic ChatGPT discovery
+
+- **Newer models.** GPT-6.3 Astra, GPT-6.2 Sol and Astra, GPT-6.1 Terra, Claude Fable 5.2 and Claude
+  Haiku 5.5. Earlier models stay, so existing chats keep theirs
+- **ChatGPT discovery.** The account's own model list, read with the existing sign-in at most daily,
+  cached, and merged over the built-in models
+- **Honest endings.** Cut-off, interrupted and declined answers say so
+- **Claude output room and prompt caching**, and a relay that refuses unknown models
+- Smart Routing's candidates and policy are unchanged
+
+#### Next
+
+- Fast mode, offered only for models the discovered list says support it
+- An OpenAI-compatible provider (Responses and Chat Completions)
+- Later: Orbit Local on the LiteRT-LM runtime
+
 ### Orbit Local 2.0 - more of Orbit, privately on the phone
 
 Orbit Local began as private offline chat. The 0.8.2 line makes it a first-class part of Orbit:

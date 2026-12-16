@@ -32,7 +32,7 @@ Both surfaces share conversation history, appearance, preferences, and the actio
 | `docs/MODEL_LIBRARY.md`, `docs/SMART_ROUTING.md` | Provider/model catalog rules, and Auto's routing invariants |
 | `docs/PLAY_STORE.md` | Google Play edition: build, signing, versioning, policy (plus `PLAY_CONSOLE_CHECKLIST.md`, `PLAY_LISTING_DRAFT.md`) |
 | `app/src/github/`, `app/src/play/`, `app/src/testPlay/` | Per-channel `OrbitEdition`, Play manifest/resource overlays, Play-variant tests |
-| `server/` | Optional private OpenAI API relay (FastAPI + Dockerfile), not part of the APK |
+| `server/` | Optional private OpenAI API relay (FastAPI + Dockerfile), not part of the APK; redeployed by hand, see `docs/RELAY.md` |
 
 ## Build
 
