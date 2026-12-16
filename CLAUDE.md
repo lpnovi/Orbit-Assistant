@@ -315,6 +315,13 @@ code, and never let the Play edition install Orbit Local. See `docs/PLAY_STORE.m
 ## Git workflow
 
 - Single branch `main`, tracking `origin/main` at `https://github.com/lpnovi/Orbit-Assistant.git`.
+- Develop on `main` and publish Betas directly through GitHub Releases (tag, then `release.yml`).
+  That is the default way to get a build onto the user's phone: the in-app Beta channel updates it.
+- Use a separate `candidate/<topic>-<version>` branch only when necessary, e.g. a risky change that
+  needs testing on the phone before anything is public. Pushing one runs `candidate.yml`, which
+  builds a permanently signed APK as a run artifact and publishes nothing. Afterwards, fast-forward
+  `main` to it and delete the branch once the release is published.
+- This default is not standing approval: pushing, tagging and publishing still need the user's word.
 - Every release commit is tagged `v<versionName>`; pushing the tag triggers the signed release build.
 - Do not push, merge, force-push, rewrite history, or delete branches unless explicitly told to.
 - Commit a build as a checkpoint when the user confirms it is good on their physical device.
