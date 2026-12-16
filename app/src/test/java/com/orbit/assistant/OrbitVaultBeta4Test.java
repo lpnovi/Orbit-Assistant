@@ -98,16 +98,22 @@ public final class OrbitVaultBeta4Test {
     }
 
     /** One of every kind, from a different door each time. */
+    /** Six saves in this order, each at its own moment, so newest/oldest are well defined. */
     private void seed() {
         OrbitVaultStore.saveText(context, "Packing list", "Charger and passport",
                 OrbitVaultSource.QUICK_CAPTURE);
+        TestClock.nextMillisecond();
         OrbitVaultStore.saveLink(context, "Peak sourdough", "https://example.com/peak",
                 OrbitVaultSource.SHARED);
+        TestClock.nextMillisecond();
         OrbitVaultStore.saveImage(context, picture(), "Peak crop",
                 OrbitVaultSource.SCREEN_SELECTION);
+        TestClock.nextMillisecond();
         OrbitVaultStore.saveOrbitReply(context, "Feed it twice a day.");
+        TestClock.nextMillisecond();
         OrbitVaultStore.saveDocumentPage(context, "Health behavior theory", 6, 388,
                 "Self-efficacy is the belief in one's capacity to act.", picture(), "");
+        TestClock.nextMillisecond();
         OrbitVaultStore.saveText(context, "Selected paragraph", "A paragraph about peak demand",
                 OrbitVaultSource.SELECTED_TEXT);
     }

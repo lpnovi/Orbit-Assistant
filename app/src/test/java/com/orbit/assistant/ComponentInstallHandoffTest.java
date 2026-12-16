@@ -8,10 +8,11 @@ import static org.junit.Assert.fail;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ActivityInfo;
-import android.content.pm.ResolveInfo;
+import android.content.IntentFilter;
 import android.net.Uri;
 
 import org.junit.Before;
@@ -21,6 +22,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowPackageManager;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -45,14 +47,23 @@ public final class ComponentInstallHandoffTest {
         context = RuntimeEnvironment.getApplication();
         activity = Robolectric.buildActivity(Activity.class).setup().get();
         OrbitLocalInstaller.cleanup(context);
-        // Robolectric installs no package installer by default; Android always has one.
-        ResolveInfo installer = new ResolveInfo();
-        installer.activityInfo = new ActivityInfo();
-        installer.activityInfo.packageName = "com.android.packageinstaller";
-        installer.activityInfo.name = "com.android.packageinstaller.InstallStart";
-        Intent template = new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(Uri.parse("content://x/y"), OrbitLocalInstaller.APK_MIME_TYPE);
-        shadowOf(context.getPackageManager()).addResolveInfoForIntent(template, installer);
+        // Robolectric installs no package installer by default; Android always has one. Register
+        // it the way the platform's installer declares itself - an intent filter for viewing an
+        // APK from a content: URI - so it answers for the real FileProvider URI. (Registering one
+        // exact Intent only matches that exact data URI, which no real handoff ever uses.)
+        ComponentName installer = new ComponentName("com.android.packageinstaller",
+                "com.android.packageinstaller.InstallStart");
+        IntentFilter filter = new IntentFilter(Intent.ACTION_VIEW);
+        filter.addCategory(Intent.CATEGORY_DEFAULT);
+        filter.addDataScheme(ContentResolver.SCHEME_CONTENT);
+        try {
+            filter.addDataType(OrbitLocalInstaller.APK_MIME_TYPE);
+        } catch (IntentFilter.MalformedMimeTypeException e) {
+            throw new AssertionError(e);
+        }
+        ShadowPackageManager packages = shadowOf(context.getPackageManager());
+        packages.addActivityIfNotPresent(installer);
+        packages.addIntentFilterForActivity(installer, filter);
     }
 
     private File componentApk(String name) throws Exception {
@@ -66,27 +77,45 @@ public final class ComponentInstallHandoffTest {
     // ---- how far the handoff gets ---------------------------------------------------------------------
 
     /**
-     * A verified component in the right place gets past every check Orbit controls.
+     * A verified component in the right place gets past every check Orbit controls, and reaches
+     * Android's installer as the exact Intent the platform expects.
      *
-     * <p>The final two steps — FileProvider's URI and Android's installer Activity — cannot be
-     * exercised here: Robolectric resolves no FileProvider roots in this project at all, including
-     * the {@code updates/} path that has installed Orbit's own updates for many releases on real
-     * hardware. The configuration those steps depend on is asserted instead by
-     * {@link FileProviderPathsTest#everyDirectoryOrbitSharesIsUnderADeclaredRoot}, which models
-     * FileProvider's own root lookup and is what would have caught the Beta 1 failure.
-     *
-     * <p>So what this pins is that a good APK is never rejected by Orbit's own gates, and that if
-     * it does fail it fails at the environment-dependent stage rather than an earlier one.
+     * <p>Where the JVM's file separator is {@code '/'} (Linux, macOS, and Android itself),
+     * FileProvider resolves the component's URI here exactly as on a phone, so the whole handoff
+     * runs and the started Intent is checked. On Windows it cannot: androidx FileProvider decides
+     * whether a file is under a root with {@code path.startsWith(root + '/')}, and a Windows
+     * canonical path uses {@code '\'}, so no root ever matches in a JVM test there - including the
+     * {@code updates/} path that has installed Orbit's own updates for many releases on real
+     * hardware. Only there is a failure at exactly the FileProvider stage accepted. The
+     * configuration FileProvider depends on is also asserted platform-independently by
+     * {@link FileProviderPathsTest#everyDirectoryOrbitSharesIsUnderADeclaredRoot}.
      */
     @Test public void aVerifiedComponentPassesEveryCheckOrbitControls() throws Exception {
         File apk = componentApk(OrbitLocalInstaller.assetName());
         try {
             OrbitLocalInstaller.launchInstaller(activity, apk);
         } catch (Exception e) {
+            if (File.separatorChar == '/') {
+                fail("a correctly placed component must reach Android's installer where "
+                        + "FileProvider can resolve it, but the handoff failed: " + e.getMessage());
+            }
             assertEquals("a correctly placed component must never be refused by Orbit's own "
                             + "checks; it may only fail at the platform handoff",
                     OrbitLocalInstaller.InstallStage.FILEPROVIDER_URI.message, e.getMessage());
+            return;
         }
+
+        Intent started = shadowOf(activity).getNextStartedActivity();
+        assertNotNull("a handoff that reported success must have started the installer", started);
+        assertEquals(Intent.ACTION_VIEW, started.getAction());
+        assertEquals(OrbitLocalInstaller.APK_MIME_TYPE, started.getType());
+        Uri uri = started.getData();
+        assertNotNull(uri);
+        assertEquals("the APK is shared as content, never as a file path",
+                ContentResolver.SCHEME_CONTENT, uri.getScheme());
+        assertEquals(OrbitLocalInstaller.fileProviderAuthority(activity), uri.getAuthority());
+        assertTrue("the installer must be granted read access to the shared APK",
+                (started.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
     }
 
     // ---- what must still be refused --------------------------------------------------------------------

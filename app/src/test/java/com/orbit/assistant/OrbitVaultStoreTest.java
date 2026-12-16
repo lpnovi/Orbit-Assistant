@@ -386,6 +386,8 @@ public final class OrbitVaultStoreTest {
      */
     @Test public void theCollectionIsBoundedWithoutEverDeletingAnything() {
         for (int i = 0; i < OrbitVaultStore.MAX_ITEMS + 20; i++) {
+            // Each note is its own save, so it gets its own moment: "oldest" below means note 0.
+            TestClock.nextMillisecond();
             OrbitVaultItem saved = OrbitVaultStore.saveText(context, "", "note " + i, "test");
             if (i < OrbitVaultStore.MAX_ITEMS) assertNotNull(saved);
             else assertNull("a save past the ceiling is refused", saved);

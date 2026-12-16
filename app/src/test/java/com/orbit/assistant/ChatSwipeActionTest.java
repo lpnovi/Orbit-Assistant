@@ -66,6 +66,8 @@ public final class ChatSwipeActionTest {
     // ---- fixtures ------------------------------------------------------------------------------
 
     private String chat(String title, String body) {
+        // Each chat is started by its own user action, after the previous one.
+        TestClock.nextMillisecond();
         String id = ConversationStore.newId();
         List<AssistantClient.History> history = new ArrayList<>();
         history.add(new AssistantClient.History("user", body));
@@ -366,6 +368,8 @@ public final class ChatSwipeActionTest {
         String newer = chat("Newer", "second");
         long olderAt = ConversationStore.load(context, older).updatedAt;
 
+        // Pin in a later millisecond, so a pin that wrongly touched updatedAt would be visible.
+        TestClock.nextMillisecond();
         ConversationStore.setPinned(context, older, true);
         assertEquals("pinning is not activity", olderAt,
                 ConversationStore.load(context, older).updatedAt);
