@@ -216,7 +216,7 @@ public final class ChatGptClient {
             body.put("stream", true);
             body.put("parallel_tool_calls", false);
             String effort = sent.effortId();
-            if (effort != null && !effort.isEmpty() && !"none".equals(effort)) {
+            if (effort != null && !effort.isEmpty()) {
                 body.put("reasoning", new JSONObject().put("effort", effort));
             }
             // Only the planning prompt: no history, screen text, screenshot, notifications,
@@ -603,9 +603,10 @@ public final class ChatGptClient {
         applyHostedSearch(root, context, prompt, forceSearch);
 
         // Already validated against the model's own strengths by AiSelections, so an effort the
-        // model refuses (None on Sol or Astra) can never reach the backend.
+        // model refuses can never reach the backend. None is sent as such when a live catalog offers
+        // it: leaving the field out means the model's own default, which is not None.
         String effort = AiSelections.resolve(selection).effortId();
-        if (effort != null && !effort.isEmpty() && !"none".equals(effort)) {
+        if (effort != null && !effort.isEmpty()) {
             JSONObject reasoning = new JSONObject().put("effort", effort);
             // The effort is untouched by Thinking updates: this asks the backend to also write a
             // short summary of the work it was already going to do, and never asks it to think

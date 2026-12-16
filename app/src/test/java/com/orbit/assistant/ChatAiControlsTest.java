@@ -341,7 +341,8 @@ public final class ChatAiControlsTest {
         AiSelection lunaNone = AiSelection.of(Prefs.PROVIDER_CHATGPT, OrbitModelCatalog.LUNA, AiStrength.NONE);
         org.json.JSONObject luna = ChatGptClient.requestBody(context, "hi", "", new ArrayList<>(),
                 new ArrayList<>(), lunaNone, false, "", "", "", false, false, OrbitModelCatalog.LUNA);
-        assertFalse("Luna at None sends no reasoning block", luna.has("reasoning"));
+        assertEquals("Leaving the strength out would run Luna at its own default, not at None",
+                "low", luna.getJSONObject("reasoning").getString("effort"));
     }
 
     @Test public void everyProviderRequestCarriesTheResolvedSelectionWithNoRerouting() {

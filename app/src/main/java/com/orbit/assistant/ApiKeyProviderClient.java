@@ -58,9 +58,12 @@ final class ApiKeyProviderClient {
                     callback.onError(error(c, provider, code, raw, selection.model));
                     return;
                 }
-                String text = Prefs.PROVIDER_ANTHROPIC.equals(provider)
-                        ? anthropicText(new JSONObject(raw)) : xaiText(new JSONObject(raw));
-                if (text.trim().isEmpty()) callback.onError(name(provider) + " returned no text.");
+                JSONObject answer = new JSONObject(raw);
+                boolean anthropic = Prefs.PROVIDER_ANTHROPIC.equals(provider);
+                String text = anthropic ? anthropicText(answer) : xaiText(answer);
+                String stop = anthropic ? stopKind(answer.optString("stop_reason", "")) : STOP_DONE;
+                String problem = stopProblem(provider, selection.model, stop, text);
+                if (problem != null) callback.onError(problem);
                 else callback.onText(text, name(provider) + " · " + selection.modelName());
             } catch (Exception e) {
                 callback.onError("Could not reach " + name(provider) + ". Check the connection and try again.");
@@ -99,23 +102,26 @@ final class ApiKeyProviderClient {
             ModelAvailability.markAvailable(c, provider, request.selection.model);
             if (request.thinkingUpdates) callback.onThinking(ThinkingUpdate.modelReasoning(request.selection.model));
             String[] servedBy = new String[]{""};
+            String[] stop = new String[]{""};
             String text;
             if (Prefs.PROVIDER_ANTHROPIC.equals(provider)) {
-                text = readAnthropicStream(conn.getInputStream(), callback);
+                text = readAnthropicStream(conn.getInputStream(), callback, stop);
             } else if (openRouter) {
                 text = readOpenRouterStream(conn.getInputStream(), callback, request.cancelled,
-                        servedBy);
+                        servedBy, stop);
             } else {
-                text = readXaiStream(conn.getInputStream(), callback);
+                text = readXaiStream(conn.getInputStream(), callback, stop);
             }
             if (openRouter && request.cancelled.getAsBoolean()) {
                 callback.onError("Stopped.");
                 return;
             }
-            if (text.trim().isEmpty()) {
-                callback.onError(name(provider) + " connected but returned no assistant text. Try again.");
+            String problem = stopProblem(provider, request.selection.model, stop[0], text);
+            if (problem != null) {
+                callback.onError(problem);
                 return;
             }
+            text = withStopNote(text, stop[0]);
             ResponseDetails details = ResponseDetails.sentWith(request.selection);
             if (openRouter && OrbitModelCatalog.OPENROUTER_AUTO.equals(request.selection.model)) {
                 details = details.withServedBy(servedBy[0]);
@@ -162,7 +168,56 @@ final class ApiKeyProviderClient {
         try (OutputStream out = conn.getOutputStream()) { out.write(bytes); }
     }
 
+    /** Why a provider stopped writing. Empty means the stream ended without saying. */
+    static final String STOP_DONE = "done";
+    static final String STOP_LENGTH = "length";
+    static final String STOP_DECLINED = "declined";
+
+    /** One vocabulary for Anthropic's stop_reason and the OpenAI-style finish_reason. */
+    static String stopKind(String reported) {
+        if (reported == null || reported.isEmpty() || "null".equals(reported)) return "";
+        switch (reported) {
+            case "max_tokens":
+            case "model_context_window_exceeded":
+            case "length":
+                return STOP_LENGTH;
+            case "refusal":
+            case "content_filter":
+                return STOP_DECLINED;
+            default:
+                return STOP_DONE;
+        }
+    }
+
+    /**
+     * What is wrong with a finished stream, in plain words, or null when it can be shown. A declined
+     * answer is never shown, even in part: what arrived before the refusal is not an answer.
+     */
+    static String stopProblem(String provider, String model, String stop, String text) {
+        if (STOP_DECLINED.equals(stop)) return modelLabel(model) + " declined to answer this "
+                + "request. Try different wording, or use Retry with to ask another model.";
+        if (!text.trim().isEmpty()) return null;
+        if (STOP_LENGTH.equals(stop)) return modelLabel(model) + " reached its output limit before "
+                + "writing an answer. Try a lower strength or a shorter request.";
+        return name(provider) + " connected but returned no assistant text. Try again.";
+    }
+
+    /** Marks an answer that is not whole, so it is never mistaken for a complete one. */
+    static String withStopNote(String text, String stop) {
+        if (STOP_LENGTH.equals(stop)) return text + "\n\n*This answer was cut off at the model's "
+                + "length limit. Ask it to continue for the rest.*";
+        if (stop.isEmpty()) return text + "\n\n*The connection ended before this answer finished. "
+                + "It may be incomplete.*";
+        return text;
+    }
+
     static String readAnthropicStream(InputStream input, AssistantClient.Callback callback) throws Exception {
+        return readAnthropicStream(input, callback, new String[]{""});
+    }
+
+    /** {@code stop[0]} receives {@link #stopKind} of the reason Claude reported. */
+    static String readAnthropicStream(InputStream input, AssistantClient.Callback callback,
+                                      String[] stop) throws Exception {
         StringBuilder full = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
             String line;
@@ -174,9 +229,14 @@ final class ApiKeyProviderClient {
                 try { event = new JSONObject(data); } catch (Exception ignored) { continue; }
                 if ("error".equals(event.optString("type"))) {
                     JSONObject error = event.optJSONObject("error");
-                    throw new IllegalStateException(error == null ? "stream error" : error.optString("type"));
+                    String type = error == null ? "" : error.optString("type");
+                    throw new StreamError("overloaded_error".equals(type) ? 529
+                            : "rate_limit_error".equals(type) ? 429 : 500, type);
                 }
                 JSONObject delta = event.optJSONObject("delta");
+                if (delta != null && !delta.isNull("stop_reason")) {
+                    stop[0] = stopKind(delta.optString("stop_reason", ""));
+                }
                 if (delta != null && "text_delta".equals(delta.optString("type"))) {
                     full.append(delta.optString("text", ""));
                     callback.onDelta(full.toString().replace("—", "-"));
@@ -187,19 +247,26 @@ final class ApiKeyProviderClient {
     }
 
     static String readXaiStream(InputStream input, AssistantClient.Callback callback) throws Exception {
+        return readXaiStream(input, callback, new String[]{""});
+    }
+
+    static String readXaiStream(InputStream input, AssistantClient.Callback callback,
+                                String[] stop) throws Exception {
         StringBuilder full = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (!line.startsWith("data:")) continue;
                 String data = line.substring(5).trim();
+                if ("[DONE]".equals(data) && stop[0].isEmpty()) stop[0] = STOP_DONE;
                 if (data.isEmpty() || "[DONE]".equals(data)) continue;
                 JSONObject event;
                 try { event = new JSONObject(data); } catch (Exception ignored) { continue; }
                 JSONArray choices = event.optJSONArray("choices");
                 JSONObject choice = choices == null ? null : choices.optJSONObject(0);
+                noteFinish(choice, stop);
                 JSONObject delta = choice == null ? null : choice.optJSONObject("delta");
-                if (delta != null && delta.has("content")) {
+                if (delta != null && delta.has("content") && !delta.isNull("content")) {
                     full.append(delta.optString("content", ""));
                     callback.onDelta(full.toString().replace("—", "-"));
                 }
@@ -228,6 +295,18 @@ final class ApiKeyProviderClient {
     static String readOpenRouterStream(InputStream input, AssistantClient.Callback callback,
                                        BooleanSupplier cancelled, String[] servedBy)
             throws Exception {
+        return readOpenRouterStream(input, callback, cancelled, servedBy, new String[]{""});
+    }
+
+    private static void noteFinish(JSONObject choice, String[] stop) {
+        if (choice != null && !choice.isNull("finish_reason")) {
+            stop[0] = stopKind(choice.optString("finish_reason", ""));
+        }
+    }
+
+    static String readOpenRouterStream(InputStream input, AssistantClient.Callback callback,
+                                       BooleanSupplier cancelled, String[] servedBy, String[] stop)
+            throws Exception {
         StringBuilder full = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
             String line;
@@ -235,6 +314,7 @@ final class ApiKeyProviderClient {
                 if (cancelled != null && cancelled.getAsBoolean()) break;
                 if (!line.startsWith("data:")) continue;
                 String data = line.substring(5).trim();
+                if ("[DONE]".equals(data) && stop[0].isEmpty()) stop[0] = STOP_DONE;
                 if (data.isEmpty() || "[DONE]".equals(data)) continue;
                 JSONObject event;
                 try { event = new JSONObject(data); } catch (Exception ignored) { continue; }
@@ -249,6 +329,7 @@ final class ApiKeyProviderClient {
                 }
                 JSONArray choices = event.optJSONArray("choices");
                 JSONObject choice = choices == null ? null : choices.optJSONObject(0);
+                noteFinish(choice, stop);
                 JSONObject delta = choice == null ? null : choice.optJSONObject("delta");
                 if (delta != null && delta.has("content") && !delta.isNull("content")) {
                     String piece = delta.optString("content", "");

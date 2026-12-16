@@ -22,8 +22,14 @@ from openai import OpenAI
 app = FastAPI(title="Orbit Relay", version="0.1.0")
 client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
 
-ALLOWED_MODELS = {"gpt-6-luna", "gpt-6.1-sol", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6"}
+ALLOWED_MODELS = {
+    "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra",
+    "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6",
+}
 ALLOWED_REASONING = {"none", "low", "medium", "high", "xhigh", "max"}
+# Reasoning and the visible answer share this limit, so a small one leaves High and Max empty.
+# It is a ceiling, not a target: only tokens actually written are billed.
+MAX_OUTPUT_TOKENS = int(os.environ.get("ORBIT_MAX_OUTPUT_TOKENS") or 32000)
 
 
 class HistoryItem(BaseModel):
@@ -151,8 +157,12 @@ def assistant(req: AssistantRequest, authorization: str | None = Header(default=
     if not os.environ.get("OPENAI_API_KEY"):
         raise HTTPException(status_code=500, detail="OPENAI_API_KEY is not configured on the relay")
 
-    model = req.model if req.model in ALLOWED_MODELS else "gpt-6-luna"
-    reasoning = req.reasoning if req.reasoning in ALLOWED_REASONING else "low"
+    # The model the user chose is the model that answers. Never substitute another one.
+    if req.model not in ALLOWED_MODELS:
+        raise HTTPException(status_code=400, detail=f"This relay does not offer the model {req.model[:80]}.")
+    if req.reasoning not in ALLOWED_REASONING:
+        raise HTTPException(status_code=400, detail=f"This relay does not offer the strength {req.reasoning[:80]}.")
+    model, reasoning = req.model, req.reasoning
 
     developer = SYSTEM + (LELO_SYSTEM if req.leloMode else "")
     if req.memoryContext:
@@ -192,8 +202,15 @@ def assistant(req: AssistantRequest, authorization: str | None = Header(default=
             tools=[{"type": "web_search"}],
             text={"verbosity": "low"},
             safety_identifier=os.environ.get("ORBIT_SAFETY_ID", "orbit-personal"),
-            max_output_tokens=1400,
+            max_output_tokens=MAX_OUTPUT_TOKENS,
         )
+        if response.status == "incomplete":
+            reason = getattr(response.incomplete_details, "reason", "") or "unknown"
+            if reason == "content_filter":
+                raise HTTPException(status_code=502, detail=f"{model} declined to answer this request.")
+            raise HTTPException(status_code=502, detail=(
+                f"{model} stopped before finishing its answer ({reason}). "
+                "Try a lower strength or a shorter request."))
         raw = response.output_text
         data = extract_json(raw)
         parsed = AssistantResponse.model_validate(data)

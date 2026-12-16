@@ -75,7 +75,7 @@ public final class AiSelectionMigrationTest {
                         AiStrength.XHIGH),
                 AiSelections.fromLegacy("chatgpt", "custom", "gpt-5.6-sol", "xhigh"));
         assertEquals(AiSelection.of(Prefs.PROVIDER_CHATGPT, OrbitModelCatalog.GPT_5_6_TERRA,
-                        AiStrength.NONE),
+                        AiStrength.LOW),
                 AiSelections.fromLegacy("chatgpt", "custom", "gpt-5.6-terra", "none"));
     }
 

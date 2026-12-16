@@ -8,8 +8,9 @@ metadata rules that code and tests must preserve.
 
 Reviewed on October 2, 2026:
 
-- OpenAI: [model catalog](https://developers.openai.com/api/docs/models). The six ChatGPT models
-  already exposed by Orbit continue to use the official 1,050,000-token context limit.
+- OpenAI: [model catalog](https://developers.openai.com/api/docs/models). Its
+  1,050,000-token window belongs to the metered API (the relay and OpenRouter). ChatGPT sign-in has
+  its own limits; see *ChatGPT discovery* below.
 - Anthropic: [model overview](https://platform.claude.com/docs/en/models/overview),
   [model list API](https://platform.claude.com/docs/en/api/models/list),
   [Messages API](https://platform.claude.com/docs/en/api/messages/create),
@@ -50,12 +51,44 @@ description, context limit, reasoning controls and default, vision, native files
 documents, tools, web/search, streaming, availability, account-dependent access and metadata
 source. Unknown capability values stay conservative rather than being guessed.
 
-ChatGPT and fallback Claude/Grok definitions are trusted static metadata. Anthropic and xAI can
-replace those fallbacks with their authenticated account catalog. Dynamic catalogs are bounded,
+The built-in ChatGPT, Claude and Grok definitions are trusted static metadata. Each provider's
+authenticated account catalog can replace them. Dynamic catalogs are bounded,
 filtered to suitable text-chat models, sorted deterministically and cached outside portable backup.
 A failed or empty refresh cannot erase the last-known-good cache. A successful refresh that no
 longer reports a model retains an unavailable tombstone so old chats, Favorites and Response
 Details keep their original model identity.
+
+### ChatGPT discovery
+
+`ProviderCatalogRepository` reads `https://chatgpt.com/backend-api/codex/models` with the existing
+ChatGPT session, at most daily, when a chat or AI Providers opens. The built-in facts and the parser
+follow the schema and catalog in OpenAI's open-source Codex client (release 0.178.0, reviewed
+December 15, 2026). Rules:
+
+- Reported windows, strengths and image support win. Built-in names and default strengths stay.
+- Built-in models the response omits stay selectable, because Auto, titles and existing chats use
+  them and only a request proves one unavailable. Hidden service models are never offered.
+- GPT-6 Luna stays first, so choosing ChatGPT still starts there.
+- Levels without an Orbit strength (`ultra`, `persistent`) are dropped, never renamed. No ChatGPT
+  model lists `none`, so a saved None resolves to Low. If a catalog ever lists it, it is sent as is.
+- A failure never changes the session, the selection or the cached list. An unlisted `gpt-*`
+  selection is kept and reported unavailable on use, never replaced.
+- The endpoint requires a `client_version`, and may omit models that need a newer one than
+  `CHATGPT_CATALOG_VERSION`. Review that value with the schema when updating models.
+
+### Claude output, stop reasons and caching
+
+A request with a strength asks for up to 64,000 output tokens, because thinking and the answer share
+the limit; one without asks for 16,000. A known model ceiling always wins. A refusal is reported and
+its partial text is not shown. An answer stopped by a length limit or a lost connection is shown with
+a note saying so; the same applies to Grok and OpenRouter.
+
+The last earlier message carries one `cache_control` mark, so a follow-up within a few minutes
+reuses the chat so far. The local time travels with the current message rather than the instructions
+to keep that prefix identical. No mark is sent once a chat outgrows the 20-message window.
+
+Labels in the Model Library describe what Orbit offers through that provider, not everything the
+model could do elsewhere.
 
 The context meter reads `contextWindowTokens` from the actual selected model. Zero means unknown
 and produces no percentage. It never borrows another provider's limit.

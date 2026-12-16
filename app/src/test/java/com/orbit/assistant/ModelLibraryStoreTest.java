@@ -105,7 +105,9 @@ public final class ModelLibraryStoreTest {
     }
 
     @Test public void contextMetadataBelongsToTheSelectedProviderModel() {
-        assertEquals(1_050_000, AiSelections.specFor(AiSelection.of(Prefs.PROVIDER_CHATGPT,
+        assertEquals(1_050_000, AiSelections.specFor(AiSelection.of(Prefs.PROVIDER_RELAY,
+                OrbitModelCatalog.LUNA, AiStrength.MEDIUM)).contextWindowTokens);
+        assertEquals(272_000, AiSelections.specFor(AiSelection.of(Prefs.PROVIDER_CHATGPT,
                 OrbitModelCatalog.LUNA, AiStrength.MEDIUM)).contextWindowTokens);
         assertEquals(1_000_000, AiSelections.specFor(AiSelection.of(Prefs.PROVIDER_ANTHROPIC,
                 OrbitModelCatalog.CLAUDE_SONNET_5_5, AiStrength.HIGH)).contextWindowTokens);

@@ -180,6 +180,19 @@ final class ModelLibraryDialog {
         return out;
     }
 
+    /**
+     * Whether Orbit really offers tools with this model. A model that supports them through a
+     * provider Orbit sends none to must not be labelled as if it could act.
+     */
+    static boolean offersTools(AiCapabilities route, AiModelSpec spec) {
+        return spec.tools && route.deviceActions;
+    }
+
+    /** The same rule for hosted web search: the model and Orbit's route both have to have it. */
+    static boolean offersWebSearch(AiCapabilities route, AiModelSpec spec) {
+        return spec.webSearch && route.hostedWebSearch;
+    }
+
     static boolean matches(AiModelSpec spec, String providerName, String rawQuery) {
         String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.US);
         if (query.isEmpty()) return true;
@@ -216,10 +229,9 @@ final class ModelLibraryDialog {
                 ? provider.displayName() + " · " + spec.familyLabel : provider.displayName();
         String detail = route + " · " + contextLabel
                 + " · Vision " + (spec.vision ? "Yes" : "Not listed")
-                + (spec.nativeFiles ? " · Provider file input" : "")
                 + (spec.extractedDocuments ? " · Orbit text extraction" : "")
-                + (spec.tools ? " · Tools" : "")
-                + (spec.webSearch ? " · Web search" : "")
+                + (offersTools(provider.capabilities(), spec) ? " · Tools" : "")
+                + (offersWebSearch(provider.capabilities(), spec) ? " · Web search" : "")
                 + (spec.hasStrengths() ? " · Reasoning " + strengthRange(spec) : " · No strength control")
                 + (spec.selectable() ? "" : " · Unavailable");
         words.addView(UiKit.text(context, detail, 11.5f,

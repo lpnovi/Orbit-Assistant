@@ -204,8 +204,10 @@ final class AiSelectorDialog {
         String provider = browseProvider();
         List<AiSelection> common = new ArrayList<>();
         int shown = 0;
+        // ChatGPT shows its whole family here, as it always has; longer catalogs continue in Browse.
+        int limit = Prefs.PROVIDER_CHATGPT.equals(provider) ? 12 : 6;
         for (AiModelSpec spec : OrbitModelCatalog.modelsFor(provider)) {
-            if (shown < 6 || spec.id.equals(selection.model)) {
+            if (shown < limit || spec.id.equals(selection.model)) {
                 common.add(AiSelection.of(spec.providerId, spec.id, spec.defaultStrength));
                 shown++;
             }

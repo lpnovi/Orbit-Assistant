@@ -34,10 +34,25 @@ import java.util.concurrent.Executors;
  * whose {@code supported_parameters} include {@code reasoning}. Nothing is inferred from a name.
  * The account-filtered {@code /models/user} list is preferred; where a key may not read it, the
  * public {@code /models} list is used and availability is learned at request time instead.
+ *
+ * <p><b>ChatGPT.</b> The same sign-in Orbit already uses can read the model list OpenAI's own Codex
+ * client reads. It is merged over Orbit's built-in models: reported facts win, a built-in model the
+ * response omits stays (Auto, titles and existing chats use them, and only a request proves one
+ * unavailable), and hidden service models are never offered. A failure here never touches the
+ * session: it is reported, the last good list stays, and the chat path alone decides about sign-in.
  */
 public final class ProviderCatalogRepository {
     private static final String FILE = "orbit_model_catalog_cache";
-    private static final String ANTHROPIC_URL = "https://api.anthropic.com/v1/models?limit=100";
+    private static final String ANTHROPIC_URL = "https://api.anthropic.com/v1/models?limit=1000";
+    private static final String CHATGPT_URL = "https://chatgpt.com/backend-api/codex/models";
+    /**
+     * The catalog format Orbit reads, as the endpoint's required {@code client_version}: the Codex
+     * release whose published schema {@link #parseChatGpt} was written against. The endpoint may
+     * leave out models that need a newer one, so check it when adding models. Orbit still identifies
+     * itself as Orbit in every header.
+     */
+    static final String CHATGPT_CATALOG_VERSION = "0.178.0";
+    private static final String XAI_MODELS_URL = "https://api.x.ai/v1/models";
     private static final String XAI_URL = "https://api.x.ai/v1/language-models";
     static final String OPENROUTER_USER_MODELS_URL = "https://openrouter.ai/api/v1/models/user?limit=1000";
     static final String OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
@@ -47,6 +62,9 @@ public final class ProviderCatalogRepository {
     /** Comfortably above OpenRouter's current chat catalog; anything beyond is dropped, not paged. */
     static final int MAX_OPENROUTER_MODELS = 800;
     private static final long STALE_MS = 24L * 60L * 60L * 1000L;
+    /** After a failed automatic refresh, how long before another is tried in this process. */
+    private static final long RETRY_MS = 60L * 60L * 1000L;
+    private static final java.util.Map<String, Long> FAILED_AT = new java.util.HashMap<>();
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static final Set<String> REFRESHING = new HashSet<>();
     /** The OpenRouter cache file's stamp when it was last parsed, so repeat loads cost nothing. */
@@ -58,6 +76,12 @@ public final class ProviderCatalogRepository {
 
     /** Loads last-known-good metadata without network access. Safe to call repeatedly. */
     public static void loadCached(Context c) {
+        List<AiModelSpec> chatGpt = readCache(c, Prefs.PROVIDER_CHATGPT);
+        if (!chatGpt.isEmpty()) {
+            // Cached by an older Orbit, the list may lack models this version added.
+            addMissingBaseline(chatGpt);
+            install(c, Prefs.PROVIDER_CHATGPT, chatGpt);
+        }
         install(c, Prefs.PROVIDER_ANTHROPIC, readCache(c, Prefs.PROVIDER_ANTHROPIC));
         install(c, Prefs.PROVIDER_XAI, readCache(c, Prefs.PROVIDER_XAI));
         loadOpenRouterCache(c);
@@ -324,14 +348,23 @@ public final class ProviderCatalogRepository {
             boolean changed = false;
             try {
                 List<AiModelSpec> models;
-                if (Prefs.PROVIDER_ANTHROPIC.equals(provider)) {
+                if (Prefs.PROVIDER_CHATGPT.equals(provider)) {
+                    models = parseChatGpt(fetchChatGpt(app));
+                } else if (Prefs.PROVIDER_ANTHROPIC.equals(provider)) {
                     String key = SecureStore.loadAnthropicKey(app);
                     if (key.isEmpty()) throw new CatalogException("Add an Anthropic API key first.");
                     models = parseAnthropic(get(ANTHROPIC_URL, "x-api-key", key, true));
                 } else if (Prefs.PROVIDER_XAI.equals(provider)) {
                     String key = SecureStore.loadXaiKey(app);
                     if (key.isEmpty()) throw new CatalogException("Add an xAI API key first.");
-                    models = parseXai(get(XAI_URL, "Authorization", "Bearer " + key, false));
+                    String catalog = get(XAI_URL, "Authorization", "Bearer " + key, false);
+                    // Only the plain model list states context windows. Without it the models are
+                    // still right; their window just falls back to what Orbit knows.
+                    String windows = "";
+                    try {
+                        windows = get(XAI_MODELS_URL, "Authorization", "Bearer " + key, false);
+                    } catch (Exception ignored) {}
+                    models = parseXai(catalog, windows);
                 } else if (Prefs.PROVIDER_OPENROUTER.equals(provider)) {
                     String key = SecureStore.loadOpenRouterKey(app);
                     if (key.isEmpty()) throw new CatalogException("Connect OpenRouter first.");
@@ -370,7 +403,8 @@ public final class ProviderCatalogRepository {
 
     /** Refreshes configured account catalogs in the background at most once per day. */
     public static void refreshIfStale(Context c, String provider, Callback callback) {
-        boolean configured = Prefs.PROVIDER_ANTHROPIC.equals(provider)
+        boolean configured = Prefs.PROVIDER_CHATGPT.equals(provider) ? ChatGptAuth.isSignedIn(c)
+                : Prefs.PROVIDER_ANTHROPIC.equals(provider)
                 ? SecureStore.hasAnthropicKey(c)
                 : Prefs.PROVIDER_XAI.equals(provider) ? SecureStore.hasXaiKey(c)
                 : Prefs.PROVIDER_OPENROUTER.equals(provider) && SecureStore.hasOpenRouterKey(c);
@@ -379,12 +413,140 @@ public final class ProviderCatalogRepository {
                 ? openRouterSavedAt(c) : prefs(c).getLong(provider + "_at", 0L);
         if (System.currentTimeMillis() - refreshedAt < STALE_MS) return;
         synchronized (REFRESHING) {
+            Long failed = FAILED_AT.get(provider);
+            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) return;
             if (!REFRESHING.add(provider)) return;
         }
         refreshAsync(c, provider, (changed, error) -> {
-            synchronized (REFRESHING) { REFRESHING.remove(provider); }
+            synchronized (REFRESHING) {
+                REFRESHING.remove(provider);
+                if (error.isEmpty()) FAILED_AT.remove(provider);
+                else FAILED_AT.put(provider, System.currentTimeMillis());
+            }
             if (callback != null) callback.onFinished(changed, error);
         });
+    }
+
+    /** Makes the next use of this provider refresh its list. The models already known stay. */
+    static void expire(Context c, String provider) {
+        prefs(c).edit().remove(provider + "_at").apply();
+        synchronized (REFRESHING) { FAILED_AT.remove(provider); }
+    }
+
+    /** Reads the account's ChatGPT model list with the existing session. Runs on {@link #EXEC}. */
+    private static String fetchChatGpt(Context app) throws Exception {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        SecureStore.ChatGptTokens[] tokens = new SecureStore.ChatGptTokens[1];
+        String[] failure = {""};
+        ChatGptAuth.getValidTokens(app, null, new ChatGptAuth.TokenCallback() {
+            @Override public void onSuccess(SecureStore.ChatGptTokens t) { tokens[0] = t; done.countDown(); }
+            @Override public void onError(String message) { failure[0] = message; done.countDown(); }
+        });
+        if (!done.await(60, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new CatalogException("ChatGPT did not answer in time. Try again later.");
+        }
+        if (tokens[0] == null) throw new CatalogException(failure[0]);
+        HttpURLConnection conn = (HttpURLConnection) new URL(CHATGPT_URL + "?client_version="
+                + CHATGPT_CATALOG_VERSION).openConnection();
+        try {
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15_000);
+            conn.setReadTimeout(30_000);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Authorization", "Bearer " + tokens[0].accessToken);
+            if (tokens[0].accountId != null && !tokens[0].accountId.isEmpty()) {
+                conn.setRequestProperty("ChatGPT-Account-ID", tokens[0].accountId);
+            }
+            conn.setRequestProperty("Originator", "orbit-assistant");
+            conn.setRequestProperty("User-Agent", "OrbitAssistant/" + BuildConfig.VERSION_NAME + " (Android)");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new CatalogException("ChatGPT could not refresh its model list.");
+            }
+            return read(conn.getInputStream());
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /**
+     * The ChatGPT catalog: what the account's list reports, over Orbit's built-in models. GPT-6 Luna
+     * stays first, because the first model is what choosing ChatGPT starts on; the rest follow the
+     * order OpenAI reports. Empty when the response lists nothing usable, so it changes nothing.
+     */
+    static List<AiModelSpec> parseChatGpt(String raw) throws Exception {
+        JSONArray data = new JSONObject(raw).optJSONArray("models");
+        List<AiModelSpec> out = new ArrayList<>();
+        if (data == null) return out;
+        java.util.Map<String, Integer> order = new java.util.HashMap<>();
+        for (int i = 0; i < data.length() && out.size() < MAX_MODELS; i++) {
+            JSONObject item = data.optJSONObject(i);
+            if (item == null) continue;
+            String id = item.optString("slug", "").trim();
+            if (!id.startsWith("gpt-") || order.containsKey(id)) continue;
+            AiModelSpec known = null;
+            for (AiModelSpec spec : OrbitModelCatalog.chatGptBaseline()) if (spec.id.equals(id)) known = spec;
+            if (known == null && !"list".equals(item.optString("visibility"))) continue;
+            // Omitted means text and images, by the published schema.
+            JSONArray input = item.optJSONArray("input_modalities");
+            if (input != null && !contains(input, "text")) continue;
+            List<AiStrength> strengths = new ArrayList<>();
+            JSONArray levels = item.optJSONArray("supported_reasoning_levels");
+            if (levels != null) for (int j = 0; j < levels.length(); j++) {
+                JSONObject level = levels.optJSONObject(j);
+                // Levels that mean something other than thinking harder (Ultra runs several
+                // agents) have no Orbit strength, so they are left out rather than renamed.
+                AiStrength strength = AiStrength.fromId(level == null
+                        ? levels.optString(j) : level.optString("effort"));
+                if (strength != null && !strengths.contains(strength)) strengths.add(strength);
+            }
+            if (strengths.isEmpty() && known != null) strengths.addAll(known.strengths);
+            Collections.sort(strengths);
+            AiStrength def = known != null ? known.defaultStrength
+                    : AiStrength.fromId(item.optString("default_reasoning_level"));
+            if (!strengths.isEmpty() && !strengths.contains(def)) {
+                def = strengths.contains(AiStrength.MEDIUM) ? AiStrength.MEDIUM : strengths.get(0);
+            }
+            int context = nonNegative(item.optLong("context_window", 0L));
+            if (context == 0 && known != null) context = known.contextWindowTokens;
+            String name = known != null ? known.displayName
+                    : chatGptName(item.optString("display_name", id));
+            String description = known != null ? known.descriptor
+                    : item.isNull("description") ? "" : item.optString("description", "").trim();
+            order.put(id, item.optInt("priority", Integer.MAX_VALUE));
+            out.add(new AiModelSpec(id, name, known != null ? known.familyLabel : chatGptFamily(name),
+                    Prefs.PROVIDER_CHATGPT, description, def, true, context,
+                    input == null || contains(input, "image"), false, true, true, true, true,
+                    "dynamic_provider", "active", strengths.toArray(new AiStrength[0])));
+        }
+        if (out.isEmpty()) return out;
+        Collections.sort(out, Comparator.comparingInt((AiModelSpec m) ->
+                OrbitModelCatalog.LUNA.equals(m.id) ? Integer.MIN_VALUE : order.get(m.id)));
+        addMissingBaseline(out);
+        return out;
+    }
+
+    /** Adds the built-in ChatGPT models a list lacks; GPT-6 Luna goes first, the others last. */
+    private static void addMissingBaseline(List<AiModelSpec> models) {
+        Set<String> present = new HashSet<>();
+        for (AiModelSpec model : models) present.add(model.id);
+        for (AiModelSpec known : OrbitModelCatalog.chatGptBaseline()) {
+            if (present.contains(known.id)) continue;
+            if (OrbitModelCatalog.LUNA.equals(known.id)) models.add(0, known);
+            else models.add(known);
+        }
+    }
+
+    /** "GPT-7 Sol" from the catalog's "GPT-7-Sol"; any other shape is left as reported. */
+    private static String chatGptName(String reported) {
+        return reported.trim().replaceFirst("^(GPT-[0-9.]+)-", "$1 ");
+    }
+
+    /** "GPT-6" for GPT-6 and its point releases, "GPT-5.5" for the GPT-5 generation. */
+    private static String chatGptFamily(String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^GPT-(([0-9]+)[0-9.]*)").matcher(name);
+        if (!m.find()) return "ChatGPT";
+        return "GPT-" + ("5".equals(m.group(2)) ? m.group(1) : m.group(2));
     }
 
     static List<AiModelSpec> parseAnthropic(String raw) throws Exception {
@@ -402,18 +564,36 @@ public final class ProviderCatalogRepository {
             boolean vision = supported(caps, "image_input");
             boolean pdf = supported(caps, "pdf_input");
             List<AiStrength> efforts = efforts(caps == null ? null : caps.optJSONObject("effort"));
+            // Orbit sends a strength together with adaptive thinking, so a model reported without
+            // it would refuse every request. Such a model answers at its own default instead.
+            JSONObject thinking = caps == null ? null : caps.optJSONObject("thinking");
+            JSONObject types = thinking == null ? null : thinking.optJSONObject("types");
+            if (types != null && !supported(types, "adaptive")) efforts.clear();
             AiStrength def = defaultEffort(id, efforts);
             out.add(new AiModelSpec(id, name, family(name, "Claude"), Prefs.PROVIDER_ANTHROPIC,
                     "Available to this Anthropic API key", def, true, context,
                     vision, pdf, true, supported(caps, "tool_use"),
                     supported(caps, "web_search"), true, "dynamic_provider", "active",
-                    efforts.toArray(new AiStrength[0])));
+                    nonNegative(item.optLong("max_tokens", 0L)), efforts.toArray(new AiStrength[0])));
         }
         sort(out, Prefs.PROVIDER_ANTHROPIC);
         return out;
     }
 
-    static List<AiModelSpec> parseXai(String raw) throws Exception {
+    static List<AiModelSpec> parseXai(String raw) throws Exception { return parseXai(raw, ""); }
+
+    /** {@code windows} is xAI's plain model list, the one that states context lengths; may be empty. */
+    static List<AiModelSpec> parseXai(String raw, String windows) throws Exception {
+        java.util.Map<String, Integer> contexts = new java.util.HashMap<>();
+        try {
+            JSONArray listed = windows == null || windows.isEmpty() ? null
+                    : new JSONObject(windows).optJSONArray("data");
+            if (listed != null) for (int i = 0; i < listed.length(); i++) {
+                JSONObject item = listed.optJSONObject(i);
+                if (item != null) contexts.put(item.optString("id"),
+                        nonNegative(item.optLong("context_length", 0L)));
+            }
+        } catch (org.json.JSONException ignored) {}
         JSONArray data = new JSONObject(raw).optJSONArray("models");
         List<AiModelSpec> out = new ArrayList<>();
         if (data == null) return out;
@@ -422,12 +602,16 @@ public final class ProviderCatalogRepository {
             if (item == null) continue;
             String id = item.optString("id", "").trim();
             if (!id.toLowerCase(Locale.US).startsWith("grok-") || id.contains("image-generation")
-                    || id.contains("imagine") || id.contains("embedding")) continue;
+                    || id.contains("imagine") || id.contains("embedding")
+                    // There "reasoning effort" sets how many agents run, not how hard one thinks.
+                    || id.contains("multi-agent")) continue;
             JSONArray input = item.optJSONArray("input_modalities");
             JSONArray output = item.optJSONArray("output_modalities");
             if (!contains(input, "text") || !contains(output, "text")) continue;
             boolean vision = contains(input, "image");
             int context = nonNegative(item.optLong("context_length", 0L));
+            if (context == 0 && contexts.containsKey(id)) context = contexts.get(id);
+            if (context == 0) context = OrbitModelCatalog.xaiBaselineContext(id);
             JSONObject caps = item.optJSONObject("capabilities");
             List<AiStrength> efforts = new ArrayList<>();
             JSONArray values = caps == null ? null : caps.optJSONArray("reasoning_effort");
@@ -481,7 +665,7 @@ public final class ProviderCatalogRepository {
                     .put("context", m.contextWindowTokens).put("vision", m.vision)
                     .put("nativeFiles", m.nativeFiles).put("tools", m.tools)
                     .put("web", m.webSearch).put("availability", m.availability)
-                    .put("strengths", strengths)
+                    .put("strengths", strengths).put("maxOutput", m.maxOutputTokens)
                     .put("default", m.defaultStrength == null ? "" : m.defaultStrength.id));
         }
         return out;
@@ -511,6 +695,7 @@ public final class ProviderCatalogRepository {
                         item.optBoolean("nativeFiles"), true, item.optBoolean("tools"),
                         item.optBoolean("web"), true, "dynamic_provider",
                         item.optString("availability", "active"),
+                        nonNegative(item.optLong("maxOutput", 0L)),
                         strengths.toArray(new AiStrength[0])));
             }
         } catch (Exception ignored) {}
@@ -530,6 +715,7 @@ public final class ProviderCatalogRepository {
                     "No longer reported by this provider", old.defaultStrength, true,
                     old.contextWindowTokens, old.vision, old.nativeFiles, old.extractedDocuments,
                     old.tools, old.webSearch, old.streaming, old.metadataSource, "unavailable",
+                    old.maxOutputTokens,
                     old.strengths.toArray(new AiStrength[0])));
         }
     }
@@ -559,7 +745,7 @@ public final class ProviderCatalogRepository {
 
     private static AiStrength defaultEffort(String id, List<AiStrength> values) {
         if (values.isEmpty()) return null;
-        if (id.contains("opus") && values.contains(AiStrength.MEDIUM)) return AiStrength.MEDIUM;
+        if ((id.contains("opus") || id.contains("haiku")) && values.contains(AiStrength.MEDIUM)) return AiStrength.MEDIUM;
         if (values.contains(AiStrength.HIGH)) return AiStrength.HIGH;
         return values.get(0);
     }
@@ -598,8 +784,10 @@ public final class ProviderCatalogRepository {
         if (Prefs.PROVIDER_ANTHROPIC.equals(provider)) {
             if (OrbitModelCatalog.CLAUDE_OPUS_5_5.equals(id)) return 0;
             if (OrbitModelCatalog.CLAUDE_SONNET_5_5.equals(id)) return 1;
-            if (OrbitModelCatalog.CLAUDE_FABLE_5_1.equals(id)) return 2;
-            if (id.startsWith("claude-haiku-4-5")) return 3;
+            if (OrbitModelCatalog.CLAUDE_FABLE_5_2.equals(id)) return 2;
+            if (OrbitModelCatalog.CLAUDE_HAIKU_5_5.equals(id)) return 3;
+            if (OrbitModelCatalog.CLAUDE_FABLE_5_1.equals(id)) return 4;
+            if (id.startsWith("claude-haiku-4-5")) return 5;
         }
         return 20;
     }

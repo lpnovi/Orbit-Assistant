@@ -62,6 +62,42 @@ public final class ProviderCatalogRepositoryTest {
         assertEquals(131_072, models.get(1).contextWindowTokens);
     }
 
+    @Test public void xaiWindowsComeFromThePlainListAndAgentCountIsNotAStrength() throws Exception {
+        String io = "\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]";
+        String catalog = "{\"models\":[{\"id\":\"grok-4.7\"," + io + "},{\"id\":\"grok-next\"," + io
+                + "},{\"id\":\"grok-4.20-multi-agent\"," + io + "}]}";
+        List<AiModelSpec> models = ProviderCatalogRepository.parseXai(catalog,
+                "{\"data\":[{\"id\":\"grok-next\",\"context_length\":750000}]}");
+        assertEquals(2, models.size());
+        assertEquals("Orbit's own figure when xAI states none", 500_000, models.get(0).contextWindowTokens);
+        assertEquals(750_000, models.get(1).contextWindowTokens);
+        assertEquals("a broken second list costs nothing but the window", 2,
+                ProviderCatalogRepository.parseXai(catalog, "<html>").size());
+    }
+
+    @Test public void claudeModelsCarryTheirOwnLimitsDefaultsAndThinkingSupport() throws Exception {
+        String effort = "\"effort\":{\"supported\":true,\"medium\":{\"supported\":true},\"high\":{\"supported\":true}}";
+        List<AiModelSpec> models = ProviderCatalogRepository.parseAnthropic("{\"data\":["
+                + "{\"id\":\"claude-old\",\"capabilities\":{" + effort
+                + ",\"thinking\":{\"types\":{\"adaptive\":{\"supported\":false}}}}},"
+                + "{\"id\":\"claude-haiku-5-5\",\"max_tokens\":128000,\"capabilities\":{" + effort
+                + ",\"thinking\":{\"types\":{\"adaptive\":{\"supported\":true}}}}}]}");
+        assertEquals("claude-haiku-5-5", models.get(0).id);
+        assertEquals(128_000, models.get(0).maxOutputTokens);
+        assertEquals(AiStrength.MEDIUM, models.get(0).defaultStrength);
+        assertFalse("no strength Orbit's request would be refused for", models.get(1).hasStrengths());
+    }
+
+    @Test public void theLibraryLabelsOnlyWhatOrbitReallyOffers() {
+        AiModelSpec claude = OrbitModelCatalog.spec(Prefs.PROVIDER_ANTHROPIC, OrbitModelCatalog.CLAUDE_OPUS_5_5);
+        AiCapabilities route = AiProviders.byId(Prefs.PROVIDER_ANTHROPIC).capabilities();
+        assertFalse(ModelLibraryDialog.offersTools(route, claude));
+        AiModelSpec luna = OrbitModelCatalog.spec(Prefs.PROVIDER_CHATGPT, OrbitModelCatalog.LUNA);
+        route = AiProviders.byId(Prefs.PROVIDER_CHATGPT).capabilities();
+        assertTrue(ModelLibraryDialog.offersTools(route, luna));
+        assertTrue(ModelLibraryDialog.offersWebSearch(route, luna));
+    }
+
     @Test public void emptyRefreshCannotEraseLastKnownGoodCatalog() {
         AiModelSpec cached = new AiModelSpec("grok-cached", "Grok Cached", "Grok",
                 Prefs.PROVIDER_XAI, "Cached", null, true, 123_000);

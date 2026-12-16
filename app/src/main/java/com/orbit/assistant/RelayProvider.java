@@ -85,7 +85,7 @@ final class RelayProvider implements AiProvider {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setConnectTimeout(15000);
-                conn.setReadTimeout(90000);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 conn.setRequestProperty("Accept", "application/json");
@@ -162,7 +162,7 @@ final class RelayProvider implements AiProvider {
                 InputStream input = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
                 String body = readAll(input);
                 if (code < 200 || code >= 300) {
-                    cb.onError("Relay error " + code + (body.isEmpty() ? "" : ": " + safe(body, 700)));
+                    cb.onError(relayError(code, body));
                     return;
                 }
                 cb.onSuccess(AssistantReply.fromJson(new JSONObject(body))
@@ -187,7 +187,7 @@ final class RelayProvider implements AiProvider {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setConnectTimeout(15000);
-                conn.setReadTimeout(90000);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 conn.setRequestProperty("Accept", "application/json");
@@ -218,7 +218,7 @@ final class RelayProvider implements AiProvider {
                 InputStream input = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
                 String body = readAll(input);
                 if (code < 200 || code >= 300) {
-                    cb.onError("Relay error " + code + (body.isEmpty() ? "" : ": " + safe(body, 700)));
+                    cb.onError(relayError(code, body));
                     return;
                 }
                 cb.onText(body, "Relay · " + AiSelections.resolve(selection).label());
@@ -250,6 +250,17 @@ final class RelayProvider implements AiProvider {
             while ((line = r.readLine()) != null) b.append(line);
         }
         return b.toString();
+    }
+
+    /** The relay answers in one piece, so a long High or Max answer takes this long to appear. */
+    private static final int READ_TIMEOUT_MS = 240_000;
+
+    /** The relay's own explanation when it gave one, e.g. a model it does not offer. */
+    static String relayError(int code, String body) {
+        String detail = "";
+        try { detail = new JSONObject(body).optString("detail", ""); } catch (Exception ignored) {}
+        if (detail.isEmpty()) detail = body == null ? "" : body;
+        return "Relay error " + code + (detail.isEmpty() ? "" : ": " + safe(detail, 700));
     }
 
     private static String safe(String s, int max) {

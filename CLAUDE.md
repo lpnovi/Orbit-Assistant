@@ -221,12 +221,12 @@ code, and never let the Play edition install Orbit Local. See `docs/PLAY_STORE.m
   selection is never routed: never add per-request model choice outside `AiSelections` and
   `SmartRouter`. Intelligence modes and `AutoRouter` were removed and must not return;
   legacy `model`/`reasoning`/`intelligence_mode` keys are read once by migration.
-  ChatGPT exposes GPT-6 Luna, GPT-6.1 Sol, GPT-6 Astra and GPT-5.6 Luna/Terra/Sol through this one
-  catalog; do not reproduce their ids, strengths or context metadata in a surface.
+  ChatGPT's built-in models and its discovered ones (`chatGptBaseline` merged under the live list;
+  see `docs/MODEL_LIBRARY.md`) come only from this one catalog; do not reproduce their ids, strengths or context metadata in a surface.
 - **Model Library (0.8.3.0-beta.4+)**: `AiModelSpec` is also the authority for context size,
   vision, native-file versus extracted-document handling, tools, web/search, streaming,
   availability and metadata source. `ProviderCatalogRepository` owns bounded last-known-good
-  Anthropic/xAI/OpenRouter discovery; never fetch catalogs in an Activity or erase a cache on refresh failure.
+  ChatGPT/Anthropic/xAI/OpenRouter discovery; never fetch catalogs in an Activity or erase a cache on refresh failure.
   `ModelLibraryStore` owns Favorites, bounded user-turn Recents and per-provider defaults. Internal
   completion/title/summary jobs never call `recordRecent`. Anthropic and xAI credentials stay in
   `SecureStore`, are never backed up, logged, diagnosed, shown again or passed across providers.

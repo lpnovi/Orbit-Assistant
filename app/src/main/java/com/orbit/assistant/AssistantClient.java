@@ -508,6 +508,9 @@ public final class AssistantClient {
         final Callback responseCallback = decorateMemoryMetadata(
                 cb, memorySelection, memorySuggestion);
 
+        // A background worker can start in a fresh process: the last-known-good provider catalogs
+        // are read first, so a model only the live catalog lists is not mistaken for a missing one.
+        ProviderCatalogRepository.loadCached(context);
         // Resolved once, here, and then sent as it is. There is no routing here: the model the user
         // selected, or the one Auto chose when the request was queued, is the model this turn goes
         // to. An Auto selection that reaches this point unrouted is refused rather than guessed at,
@@ -518,9 +521,6 @@ public final class AssistantClient {
                     : "Auto did not choose a model for this request." + SmartRouter.HINT);
             return;
         }
-        // A background worker can start in a fresh process: the last-known-good provider catalogs
-        // are read first, so a model only the live catalog lists is not mistaken for a missing one.
-        ProviderCatalogRepository.loadCached(context);
         AiModelSpec selectedModel = OrbitModelCatalog.spec(resolved.provider, resolved.model);
         if (selectedModel == null || !selectedModel.selectable()) {
             cb.onError(OrbitModelCatalog.unavailableMessage(resolved.model));

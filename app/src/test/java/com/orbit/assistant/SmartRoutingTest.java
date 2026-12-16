@@ -519,7 +519,7 @@ public final class SmartRoutingTest {
 
         ContextEstimate explicit = ContextEstimate.measure(context, id, TERRA, ContextEstimate.Draft.EMPTY);
         assertFalse(explicit.auto);
-        assertEquals(OrbitModelCatalog.OPENAI_CONTEXT_WINDOW, explicit.limit);
+        assertEquals(OrbitModelCatalog.CHATGPT_CONTEXT_WINDOW, explicit.limit);
         assertEquals("the same content is measured either way", explicit.tokens, auto.tokens);
     }
 

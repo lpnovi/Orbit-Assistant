@@ -78,8 +78,11 @@ public final class AiSelections {
         String provider = normalizeProvider(raw.provider);
         AiModelSpec spec = OrbitModelCatalog.spec(provider, raw.model);
         if (spec == null) spec = OrbitModelCatalog.spec(provider, OrbitModelCatalog.successorOf(raw.model));
-        if (spec == null && OrbitModelCatalog.isDynamicProvider(provider)) {
-            return AiSelection.of(provider, raw.model, null);
+        if (spec == null && OrbitModelCatalog.keepsUnlisted(provider, raw.model)) {
+            // ChatGPT keeps the strength too: its cached catalog may simply not be loaded yet, and
+            // the chat must come back exactly as the user left it.
+            return AiSelection.of(provider, raw.model,
+                    Prefs.PROVIDER_CHATGPT.equals(provider) ? raw.strength : null);
         }
         if (spec == null) spec = OrbitModelCatalog.defaultModel(provider);
         return AiSelection.of(provider, spec.id, spec.resolveStrength(raw.strength));
@@ -257,7 +260,12 @@ public final class AiSelections {
         switch (m) {
             case LEGACY_CUSTOM:
                 AiStrength effort = AiStrength.fromId(customReasoning);
-                return resolve(AiSelection.of(p, OrbitModelCatalog.successorOf(customModel),
+                String custom = OrbitModelCatalog.successorOf(customModel);
+                // A pre-0.8.3 id predates discovery, so one Orbit does not know is junk, not a
+                // newer model to keep.
+                if (Prefs.PROVIDER_CHATGPT.equals(p)
+                        && OrbitModelCatalog.spec(p, custom) == null) custom = OrbitModelCatalog.LUNA;
+                return resolve(AiSelection.of(p, custom,
                         effort == null ? AiStrength.LOW : effort));
             case LEGACY_FAST:
                 return resolve(AiSelection.of(p, OrbitModelCatalog.LUNA, AiStrength.LOW));

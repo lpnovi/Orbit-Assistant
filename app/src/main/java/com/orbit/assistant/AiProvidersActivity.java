@@ -82,8 +82,8 @@ public final class AiProvidersActivity extends Activity {
         UiPresence.enter(this);
         ProviderCatalogRepository.loadCached(this);
         OpenRouterAuth.attach(openRouterListener);
-        for (String provider : new String[]{Prefs.PROVIDER_ANTHROPIC, Prefs.PROVIDER_XAI,
-                Prefs.PROVIDER_OPENROUTER}) {
+        for (String provider : new String[]{Prefs.PROVIDER_CHATGPT, Prefs.PROVIDER_ANTHROPIC,
+                Prefs.PROVIDER_XAI, Prefs.PROVIDER_OPENROUTER}) {
             ProviderCatalogRepository.refreshIfStale(this, provider, (changed, error) -> {
                 if (changed) runOnUiThread(this::refreshCards);
             });

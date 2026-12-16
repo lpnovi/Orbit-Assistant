@@ -287,6 +287,8 @@ public final class ChatGptAuth {
         synchronized (LOGIN_LOCK) {
             SecureStore.clearPendingChatGptLogin(context);
             SecureStore.clearChatGpt(context);
+            // The next account may have different models, so its first use asks again.
+            ProviderCatalogRepository.expire(context, Prefs.PROVIDER_CHATGPT);
             activeDeviceAuthId = "";
             LOGIN_CALLBACKS.clear();
         }

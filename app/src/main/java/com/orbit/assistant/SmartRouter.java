@@ -97,8 +97,8 @@ public final class SmartRouter {
      * reports is never a candidate merely by appearing there: it has to be named here, still be in
      * the catalog, be active, and have a known context window.
      *
-     * <p><b>GPT-5.6 (policy 2).</b> All six ChatGPT models share one 1.05M window and the same
-     * capabilities, so what separates them is tier. GPT-5.6 Luna and GPT-5.6 Sol therefore fit
+     * <p><b>GPT-5.6 (policy 2).</b> The six ChatGPT models here share the same capabilities and
+     * have windows far larger than a chat needs, so what separates them is tier. GPT-5.6 Luna and GPT-5.6 Sol therefore fit
      * exactly like GPT-6 Luna and GPT-6.1 Sol and are listed after them: an ordinary request still
      * goes to GPT-6, and the GPT-5.6 model takes it when its GPT-6 tier-mate is known unavailable
      * on this account, or when the user has made it a Favorite (the tie-break). GPT-5.6 Terra is
@@ -109,8 +109,9 @@ public final class SmartRouter {
      * catalog lists, and never OpenRouter Auto: Orbit Auto chooses an exact model itself. Each
      * fits like the same model reached directly, and loses a tie to a direct route.
      *
-     * <p>Left out on purpose: GPT-6 Astra (access varies by account), Claude Fable 5.1 (reserved
-     * for explicit choice), and the relay (it spends an operator's metered key).
+     * <p>Left out on purpose: GPT-6 Astra (access varies by account), the models added or discovered
+     * since (GPT-6.1 Terra, GPT-6.2, GPT-6.3, Claude Haiku 5.5: explicit choice only until a policy
+     * change adds them), Claude Fable (reserved for explicit choice), and the relay (it spends an operator's metered key).
      */
     static final List<Candidate> CANDIDATES = Collections.unmodifiableList(Arrays.asList(
             new Candidate(Prefs.PROVIDER_LOCAL, OrbitModelCatalog.ORBIT_LOCAL, 0, -1, -1, -1),

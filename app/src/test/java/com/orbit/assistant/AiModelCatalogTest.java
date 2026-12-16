@@ -34,7 +34,8 @@ public final class AiModelCatalogTest {
     }
 
     @Test public void chatGptOffersExactlyTheCurrentModelsInOrder() {
-        assertEquals(Arrays.asList("gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra",
+        assertEquals(Arrays.asList("gpt-6-luna", "gpt-6.3-astra", "gpt-6.2-sol",
+                        "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra",
                         "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"),
                 ids(OrbitModelCatalog.modelsFor(Prefs.PROVIDER_CHATGPT)));
         assertEquals("gpt-6-luna", OrbitModelCatalog.LUNA);
@@ -52,16 +53,17 @@ public final class AiModelCatalogTest {
         assertEquals("Orbit Local", OrbitModelCatalog.displayName(OrbitModelCatalog.ORBIT_LOCAL));
     }
 
-    @Test public void lunaAcceptsEveryStrengthIncludingNone() {
-        AiModelSpec luna = OrbitModelCatalog.spec(Prefs.PROVIDER_CHATGPT, OrbitModelCatalog.LUNA);
+    @Test public void theRelaysLunaAcceptsEveryStrengthIncludingNone() {
+        AiModelSpec luna = OrbitModelCatalog.spec(Prefs.PROVIDER_RELAY, OrbitModelCatalog.LUNA);
         assertEquals(Arrays.asList(AiStrength.NONE, AiStrength.LOW, AiStrength.MEDIUM,
                 AiStrength.HIGH, AiStrength.XHIGH, AiStrength.MAX), luna.strengths);
         assertEquals(AiStrength.NONE, luna.resolveStrength(AiStrength.NONE));
     }
 
-    @Test public void solAndAstraRefuseNoneAndRemapItToLow() {
-        for (String model : new String[]{OrbitModelCatalog.SOL, OrbitModelCatalog.ASTRA}) {
-            AiModelSpec spec = OrbitModelCatalog.spec(Prefs.PROVIDER_CHATGPT, model);
+    /** ChatGPT sign-in offers None on no model, so a chat saved at None moves to Low. */
+    @Test public void everyChatGptModelRefusesNoneAndRemapsItToLow() {
+        for (AiModelSpec spec : OrbitModelCatalog.modelsFor(Prefs.PROVIDER_CHATGPT)) {
+            String model = spec.id;
             assertEquals(model, Arrays.asList(AiStrength.LOW, AiStrength.MEDIUM, AiStrength.HIGH,
                     AiStrength.XHIGH, AiStrength.MAX), spec.strengths);
             assertFalse(model, spec.supports(AiStrength.NONE));
@@ -88,7 +90,13 @@ public final class AiModelCatalogTest {
     }
 
     @Test public void everyOfficialChatGptModelCarriesTheVerifiedContextWindow() {
+        List<String> large = Arrays.asList("gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol");
         for (AiModelSpec spec : OrbitModelCatalog.modelsFor(Prefs.PROVIDER_CHATGPT)) {
+            assertEquals(spec.id, large.contains(spec.id) ? 500_000 : 272_000,
+                    spec.contextWindowTokens);
+        }
+        // The relay reaches the metered API, which has its own larger window.
+        for (AiModelSpec spec : OrbitModelCatalog.modelsFor(Prefs.PROVIDER_RELAY)) {
             assertEquals(spec.id, 1_050_000, spec.contextWindowTokens);
         }
     }
@@ -105,6 +113,13 @@ public final class AiModelCatalogTest {
         assertFalse(OrbitModelCatalog.spec(Prefs.PROVIDER_ANTHROPIC,
                 OrbitModelCatalog.CLAUDE_HAIKU_4_5).hasStrengths());
 
+        assertEquals(Arrays.asList("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2",
+                "claude-haiku-5-5", "claude-fable-5-1", "claude-haiku-4-5-20251001"), ids(claude));
+        AiModelSpec haiku = OrbitModelCatalog.spec(Prefs.PROVIDER_ANTHROPIC,
+                OrbitModelCatalog.CLAUDE_HAIKU_5_5);
+        assertEquals(1_000_000, haiku.contextWindowTokens);
+        assertEquals(AiStrength.MEDIUM, haiku.defaultStrength);
+
         AiModelSpec grok = OrbitModelCatalog.spec(Prefs.PROVIDER_XAI,
                 OrbitModelCatalog.GROK_4_7);
         assertEquals(500_000, grok.contextWindowTokens);
@@ -114,12 +129,13 @@ public final class AiModelCatalogTest {
         assertEquals("static_official", grok.metadataSource);
     }
 
-    @Test public void everyGpt56ModelAcceptsNoneThroughMaxAndDefaultsToMedium() {
+    @Test public void everyGpt56ModelAcceptsLowThroughMaxAndDefaultsToMedium() {
         for (String id : new String[]{OrbitModelCatalog.GPT_5_6_LUNA,
                 OrbitModelCatalog.GPT_5_6_TERRA, OrbitModelCatalog.GPT_5_6_SOL}) {
             AiModelSpec spec = OrbitModelCatalog.spec(Prefs.PROVIDER_CHATGPT, id);
             assertNotNull(id, spec);
-            assertEquals(id, Arrays.asList(AiStrength.values()), spec.strengths);
+            assertEquals(id, Arrays.asList(AiStrength.LOW, AiStrength.MEDIUM, AiStrength.HIGH,
+                    AiStrength.XHIGH, AiStrength.MAX), spec.strengths);
             assertEquals(id, AiStrength.MEDIUM, spec.defaultStrength);
         }
     }
@@ -162,9 +178,12 @@ public final class AiModelCatalogTest {
         assertEquals("", OrbitModelCatalog.displayName(null));
         AiSelection resolved = AiSelections.resolve(
                 AiSelection.of(Prefs.PROVIDER_CHATGPT, "gpt-9-mystery", AiStrength.HIGH));
-        assertEquals(OrbitModelCatalog.LUNA, resolved.model);
+        assertEquals("kept, and reported unavailable on use, never silently another model",
+                "gpt-9-mystery", resolved.model);
         assertEquals(AiStrength.HIGH, resolved.strength);
         assertTrue(AiSelections.isValid(resolved));
+        assertEquals("junk is still corrected", OrbitModelCatalog.LUNA, AiSelections.resolve(
+                AiSelection.of(Prefs.PROVIDER_CHATGPT, "mystery", AiStrength.HIGH)).model);
     }
 
     /** 0.8.3.0-beta.6: OpenRouter is a real provider with a trusted offline baseline. */

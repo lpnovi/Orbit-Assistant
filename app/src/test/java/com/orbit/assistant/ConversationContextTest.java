@@ -198,7 +198,7 @@ public final class ConversationContextTest {
                 new AssistantClient.History("assistant", "Hello")));
         ContextEstimate estimate = ContextEstimate.measure(context, id, LUNA, ContextEstimate.Draft.EMPTY);
         assertTrue(estimate.knowsLimit());
-        assertEquals(OrbitModelCatalog.OPENAI_CONTEXT_WINDOW, estimate.limit);
+        assertEquals(OrbitModelCatalog.CHATGPT_CONTEXT_WINDOW, estimate.limit);
         assertTrue(estimate.tokens > 0);
         assertEquals(ContextEstimate.Level.NORMAL, estimate.level());
         assertTrue("an estimate is always marked", estimate.summary().startsWith("~"));

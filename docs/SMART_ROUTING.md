@@ -83,8 +83,8 @@ record without a number reads as policy 1.
 | OpenRouter: `anthropic/claude-sonnet-5.5` | As Claude Sonnet 5.5 |
 | OpenRouter: `anthropic/claude-opus-5.5` | As Claude Opus 5.5 |
 
-**Why GPT-5.6 is here, and when it wins.** All six ChatGPT models share one 1,050,000-token window
-and the same capabilities, so tier is what separates them. A default account keeps routing exactly
+**Why GPT-5.6 is here, and when it wins.** The six ChatGPT models here have the same
+capabilities and windows far larger than a chat needs, so tier is what separates them. A default account keeps routing exactly
 as in Beta 5: GPT-5.6 Luna and Sol tie with their GPT-6 tier-mates and are listed after them.
 Each GPT-5.6 model has real, tested routes:
 
@@ -105,7 +105,8 @@ catalog lists hundreds of models; none becomes a candidate by appearing there, a
 Auto (`openrouter/auto`) is never a candidate**: Orbit Auto chooses an exact model itself and never
 hands a request to another router (`SmartRouter.route` also refuses it defensively).
 
-Left out deliberately: GPT-6 Astra (access varies by account), Claude Fable 5.1, the relay (it
+Left out deliberately: GPT-6 Astra (access varies by account), the newer GPT-6.1 Terra, GPT-6.2,
+GPT-6.3 and Claude Haiku 5.5 (explicit choice until a policy change adds them), Claude Fable, the relay (it
 spends an operator's metered key) and any model a provider's live catalog reports that is not in
 this table. A candidate also needs a current catalog entry, `active` availability and a known
 context window.

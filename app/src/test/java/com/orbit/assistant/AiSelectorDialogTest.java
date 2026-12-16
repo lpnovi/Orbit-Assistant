@@ -30,10 +30,12 @@ public final class AiSelectorDialogTest {
         activity = Robolectric.buildActivity(Activity.class).setup().get();
     }
 
-    @Test public void lunaOffersEveryStrengthAndSolNeverOffersNone() {
+    @Test public void noneIsNeverOfferedWhereTheModelRefusesIt() {
+        AiSelectorDialog relay = AiSelectorDialog.forTest(activity,
+                AiSelection.of(Prefs.PROVIDER_RELAY, OrbitModelCatalog.LUNA, AiStrength.NONE));
+        assertEquals(Arrays.asList(AiStrength.values()), relay.offeredStrengths());
         AiSelectorDialog picker = AiSelectorDialog.forTest(activity,
                 AiSelection.of(Prefs.PROVIDER_CHATGPT, OrbitModelCatalog.LUNA, AiStrength.NONE));
-        assertEquals(Arrays.asList(AiStrength.values()), picker.offeredStrengths());
         picker.chooseModel(OrbitModelCatalog.SOL, null);
         assertEquals("None is not shown disabled; it is simply absent",
                 Arrays.asList(AiStrength.LOW, AiStrength.MEDIUM, AiStrength.HIGH, AiStrength.XHIGH,
@@ -43,7 +45,9 @@ public final class AiSelectorDialogTest {
 
     @Test public void theModelListIsTheCatalogsAndRowsAreNeverRebuiltByAChoice() {
         AiSelectorDialog picker = AiSelectorDialog.forTest(activity, AiSelections.FALLBACK);
-        assertEquals(Arrays.asList(OrbitModelCatalog.LUNA, OrbitModelCatalog.SOL,
+        assertEquals(Arrays.asList(OrbitModelCatalog.LUNA, OrbitModelCatalog.GPT_6_3_ASTRA,
+                        OrbitModelCatalog.GPT_6_2_SOL, OrbitModelCatalog.GPT_6_2_ASTRA,
+                        OrbitModelCatalog.GPT_6_1_TERRA, OrbitModelCatalog.SOL,
                         OrbitModelCatalog.ASTRA, OrbitModelCatalog.GPT_5_6_LUNA,
                         OrbitModelCatalog.GPT_5_6_TERRA, OrbitModelCatalog.GPT_5_6_SOL),
                 picker.offeredModels());
@@ -52,8 +56,9 @@ public final class AiSelectorDialogTest {
         picker.chooseModel(OrbitModelCatalog.ASTRA, null);
         picker.chooseStrength(AiStrength.MAX, null);
         for (int i = 0; i < before.size(); i++) assertSame(before.get(i), picker.modelRowsForTest().get(i));
-        assertTrue(picker.modelRowsForTest().get(2).isSelected());
-        assertTrue(picker.modelRowsForTest().get(2).getContentDescription().toString().endsWith("Selected"));
+        int astra = picker.offeredModels().indexOf(OrbitModelCatalog.ASTRA);
+        assertTrue(picker.modelRowsForTest().get(astra).isSelected());
+        assertTrue(picker.modelRowsForTest().get(astra).getContentDescription().toString().endsWith("Selected"));
         assertEquals(AiSelection.of(Prefs.PROVIDER_CHATGPT, OrbitModelCatalog.ASTRA, AiStrength.MAX),
                 picker.current());
     }
@@ -61,7 +66,9 @@ public final class AiSelectorDialogTest {
     @Test public void aKnownUnavailableModelIsLabelledButStillSelectable() {
         ModelAvailability.markUnavailable(activity, Prefs.PROVIDER_CHATGPT, OrbitModelCatalog.ASTRA);
         AiSelectorDialog picker = AiSelectorDialog.forTest(activity, AiSelections.FALLBACK);
-        String description = picker.modelRowsForTest().get(2).getContentDescription().toString();
+        String description = picker.modelRowsForTest()
+                .get(picker.offeredModels().indexOf(OrbitModelCatalog.ASTRA))
+                .getContentDescription().toString();
         assertTrue(description.startsWith("GPT-6 Astra"));
         picker.chooseModel(OrbitModelCatalog.ASTRA, null);
         assertEquals(OrbitModelCatalog.ASTRA, picker.current().model);

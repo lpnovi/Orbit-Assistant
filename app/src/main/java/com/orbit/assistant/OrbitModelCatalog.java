@@ -14,9 +14,11 @@ import java.util.Locale;
  * model accepts, whether its availability depends on the account) are data here rather than
  * {@code if (astra)} checks in screens.
  *
- * <p>Current ChatGPT facts, checked against official OpenAI model pages on 2026-10-01: every model
- * below has a 1,050,000-token context window. GPT-6 Luna and the GPT-5.6 family accept none through
- * max; GPT-6.1 Sol and GPT-6 Astra accept low through max and refuse none.
+ * <p>Current ChatGPT facts, checked on 2026-12-15 against the model catalog OpenAI ships in its
+ * open-source Codex client, which uses the same ChatGPT sign-in endpoint Orbit does: windows are
+ * 272,000 or 500,000 tokens (the 1,050,000 figure belongs to the metered API, which only the relay
+ * uses), and every model accepts low through max. None is not offered on that endpoint. The
+ * account's live catalog, when Orbit has one, replaces these facts.
  *
  * <p>Nothing here claims to know what an account is entitled to. Orbit finds out by making the
  * request; {@link #looksUnavailable} turns that answer into something truthful and is deliberately
@@ -29,12 +31,18 @@ public final class OrbitModelCatalog {
     public static final String LUNA = "gpt-6-luna";
     public static final String SOL = "gpt-6.1-sol";
     public static final String ASTRA = "gpt-6-astra";
+    public static final String GPT_6_3_ASTRA = "gpt-6.3-astra";
+    public static final String GPT_6_2_SOL = "gpt-6.2-sol";
+    public static final String GPT_6_2_ASTRA = "gpt-6.2-astra";
+    public static final String GPT_6_1_TERRA = "gpt-6.1-terra";
     public static final String GPT_5_6_LUNA = "gpt-5.6-luna";
     public static final String GPT_5_6_TERRA = "gpt-5.6-terra";
     public static final String GPT_5_6_SOL = "gpt-5.6-sol";
+    public static final String CLAUDE_FABLE_5_2 = "claude-fable-5-2";
     public static final String CLAUDE_FABLE_5_1 = "claude-fable-5-1";
     public static final String CLAUDE_OPUS_5_5 = "claude-opus-5-5";
     public static final String CLAUDE_SONNET_5_5 = "claude-sonnet-5-5";
+    public static final String CLAUDE_HAIKU_5_5 = "claude-haiku-5-5";
     public static final String CLAUDE_HAIKU_4_5 = "claude-haiku-4-5-20251001";
     public static final String GROK_4_7 = "grok-4.7";
     /** OpenRouter's own router (0.8.3.0-beta.6+): an explicit OpenRouter model, never Orbit Auto. */
@@ -47,7 +55,11 @@ public final class OrbitModelCatalog {
     /** Orbit Local's one on-device chat model. Never sent anywhere. */
     public static final String ORBIT_LOCAL = "orbit-local";
 
+    /** The metered OpenAI API's window: the relay and OpenRouter, never ChatGPT sign-in. */
     public static final int OPENAI_CONTEXT_WINDOW = 1_050_000;
+    /** What ChatGPT sign-in gives most models, and the two larger-window tiers. */
+    public static final int CHATGPT_CONTEXT_WINDOW = 272_000;
+    public static final int CHATGPT_LARGE_CONTEXT_WINDOW = 500_000;
 
     private static final AiStrength[] LUNA_STRENGTHS = {AiStrength.NONE, AiStrength.LOW,
             AiStrength.MEDIUM, AiStrength.HIGH, AiStrength.XHIGH, AiStrength.MAX};
@@ -58,23 +70,35 @@ public final class OrbitModelCatalog {
 
     private static final List<AiModelSpec> CHATGPT = Collections.unmodifiableList(Arrays.asList(
             fixedCloud(LUNA, "GPT-6 Luna", "GPT-6", Prefs.PROVIDER_CHATGPT,
-                    "Quick everyday answers", AiStrength.MEDIUM, OPENAI_CONTEXT_WINDOW,
-                    true, false, true, true, LUNA_STRENGTHS),
+                    "Quick everyday answers", AiStrength.MEDIUM, CHATGPT_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
+            cloud(GPT_6_3_ASTRA, "GPT-6.3 Astra", "GPT-6", Prefs.PROVIDER_CHATGPT,
+                    "Most capable; access varies by account", AiStrength.LOW, CHATGPT_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
+            cloud(GPT_6_2_SOL, "GPT-6.2 Sol", "GPT-6", Prefs.PROVIDER_CHATGPT,
+                    "Everyday work and coding", AiStrength.LOW, CHATGPT_LARGE_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
+            cloud(GPT_6_2_ASTRA, "GPT-6.2 Astra", "GPT-6", Prefs.PROVIDER_CHATGPT,
+                    "Complex professional work; access varies by account", AiStrength.LOW, CHATGPT_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
+            cloud(GPT_6_1_TERRA, "GPT-6.1 Terra", "GPT-6", Prefs.PROVIDER_CHATGPT,
+                    "Efficient, strong at understanding images", AiStrength.LOW, CHATGPT_LARGE_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
             fixedCloud(SOL, "GPT-6.1 Sol", "GPT-6", Prefs.PROVIDER_CHATGPT,
-                    "Complex work and coding", AiStrength.MEDIUM, OPENAI_CONTEXT_WINDOW,
+                    "Complex work and coding", AiStrength.MEDIUM, CHATGPT_LARGE_CONTEXT_WINDOW,
                     true, false, true, true, NO_NONE_STRENGTHS),
             cloud(ASTRA, "GPT-6 Astra", "GPT-6", Prefs.PROVIDER_CHATGPT,
-                    "Deep reasoning; access varies by account", AiStrength.MEDIUM,
-                    OPENAI_CONTEXT_WINDOW, true, false, true, true, NO_NONE_STRENGTHS),
+                    "Deep reasoning; access varies by account", AiStrength.MEDIUM, CHATGPT_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
             fixedCloud(GPT_5_6_LUNA, "GPT-5.6 Luna", "GPT-5.6", Prefs.PROVIDER_CHATGPT,
-                    "Efficient everyday work", AiStrength.MEDIUM, OPENAI_CONTEXT_WINDOW,
-                    true, false, true, true, LUNA_STRENGTHS),
+                    "Efficient everyday work", AiStrength.MEDIUM, CHATGPT_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
             fixedCloud(GPT_5_6_TERRA, "GPT-5.6 Terra", "GPT-5.6", Prefs.PROVIDER_CHATGPT,
-                    "Balanced intelligence and cost", AiStrength.MEDIUM, OPENAI_CONTEXT_WINDOW,
-                    true, false, true, true, LUNA_STRENGTHS),
+                    "Balanced intelligence and cost", AiStrength.MEDIUM, CHATGPT_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS),
             fixedCloud(GPT_5_6_SOL, "GPT-5.6 Sol", "GPT-5.6", Prefs.PROVIDER_CHATGPT,
-                    "Complex professional work", AiStrength.MEDIUM, OPENAI_CONTEXT_WINDOW,
-                    true, false, true, true, LUNA_STRENGTHS)));
+                    "Complex professional work", AiStrength.MEDIUM, CHATGPT_CONTEXT_WINDOW,
+                    true, false, true, true, NO_NONE_STRENGTHS)));
 
     /**
      * The relay forwards to the OpenAI API with the operator's own key, so it offers the models the
@@ -96,20 +120,20 @@ public final class OrbitModelCatalog {
             new AiModelSpec(ORBIT_LOCAL, "Orbit Local", "Orbit Local", Prefs.PROVIDER_LOCAL,
                     "Private, on this phone", null, false, 0));
 
-    /** Trusted offline baseline, verified against Anthropic's model overview on 2026-10-02. */
+    /** Trusted offline baseline, verified against Anthropic's model overview on 2026-12-15. */
     private static final List<AiModelSpec> ANTHROPIC = Collections.unmodifiableList(Arrays.asList(
-            cloud(CLAUDE_OPUS_5_5, "Claude Opus 5.5", "Claude 5", Prefs.PROVIDER_ANTHROPIC,
-                    "Long-running knowledge and coding work", AiStrength.MEDIUM, 1_000_000,
-                    true, true, true, false, NO_NONE_STRENGTHS),
-            cloud(CLAUDE_SONNET_5_5, "Claude Sonnet 5.5", "Claude 5", Prefs.PROVIDER_ANTHROPIC,
-                    "Fast, capable general work", AiStrength.HIGH, 1_000_000,
-                    true, true, true, false, NO_NONE_STRENGTHS),
-            cloud(CLAUDE_FABLE_5_1, "Claude Fable 5.1", "Claude 5", Prefs.PROVIDER_ANTHROPIC,
-                    "Demanding reasoning and long tasks", AiStrength.HIGH, 1_000_000,
-                    true, true, true, false, NO_NONE_STRENGTHS),
-            cloud(CLAUDE_HAIKU_4_5, "Claude Haiku 4.5", "Claude 4.5", Prefs.PROVIDER_ANTHROPIC,
-                    "Fast everyday answers", null, 200_000,
-                    true, true, true, false, new AiStrength[0])));
+            claude(CLAUDE_OPUS_5_5, "Claude Opus 5.5", "Claude 5",
+                    "Long-running knowledge and coding work", AiStrength.MEDIUM, 1_000_000, 128_000, NO_NONE_STRENGTHS),
+            claude(CLAUDE_SONNET_5_5, "Claude Sonnet 5.5", "Claude 5",
+                    "Fast, capable general work", AiStrength.HIGH, 1_000_000, 128_000, NO_NONE_STRENGTHS),
+            claude(CLAUDE_FABLE_5_2, "Claude Fable 5.2", "Claude 5",
+                    "Demanding reasoning and long tasks", AiStrength.HIGH, 1_000_000, 128_000, NO_NONE_STRENGTHS),
+            claude(CLAUDE_HAIKU_5_5, "Claude Haiku 5.5", "Claude 5",
+                    "Fast everyday answers", AiStrength.MEDIUM, 1_000_000, 128_000, NO_NONE_STRENGTHS),
+            claude(CLAUDE_FABLE_5_1, "Claude Fable 5.1", "Claude 5",
+                    "Previous Fable", AiStrength.HIGH, 1_000_000, 128_000, NO_NONE_STRENGTHS),
+            claude(CLAUDE_HAIKU_4_5, "Claude Haiku 4.5", "Claude 4.5",
+                    "Previous Haiku", null, 200_000, 64_000)));
 
     /** Trusted fallback while xAI's account-scoped language-model catalog is unavailable. */
     private static final List<AiModelSpec> XAI = Collections.singletonList(
@@ -141,6 +165,7 @@ public final class OrbitModelCatalog {
             openRouter(OPENROUTER_AUTO, "OpenRouter Auto", "OpenRouter",
                     "OpenRouter picks a model for each request", null, 0, true)));
 
+    private static volatile List<AiModelSpec> dynamicChatGpt = Collections.emptyList();
     private static volatile List<AiModelSpec> dynamicAnthropic = Collections.emptyList();
     private static volatile List<AiModelSpec> dynamicXai = Collections.emptyList();
     private static volatile List<AiModelSpec> dynamicOpenRouter = Collections.emptyList();
@@ -163,6 +188,15 @@ public final class OrbitModelCatalog {
                 "static_official", "active", strengths);
     }
 
+    /** One Claude baseline entry. Every current Claude model reads images and PDFs. */
+    private static AiModelSpec claude(String id, String name, String family, String description,
+                                      AiStrength defaultStrength, int context, int maxOutput,
+                                      AiStrength... strengths) {
+        return new AiModelSpec(id, name, family, Prefs.PROVIDER_ANTHROPIC, description,
+                defaultStrength, true, context, true, true, true, true, false, true,
+                "static_official", "active", maxOutput, strengths);
+    }
+
     /** Static catalog entry whose availability is not described as account-discovered metadata. */
     private static AiModelSpec fixedCloud(String id, String name, String family, String provider,
                                           String description, AiStrength defaultStrength, int context,
@@ -175,9 +209,30 @@ public final class OrbitModelCatalog {
 
     private OrbitModelCatalog() {}
 
+    /**
+     * The trusted built-in entries for ChatGPT, whatever live catalog is installed. Discovery merges
+     * them in, so a model chats and Auto already use never vanishes because one response omitted it.
+     */
+    static List<AiModelSpec> chatGptBaseline() { return CHATGPT; }
+
+    /** A Claude model's output ceiling from its live entry, else the baseline's; zero if unknown. */
+    static int claudeMaxOutput(String modelId) {
+        AiModelSpec live = spec(Prefs.PROVIDER_ANTHROPIC, modelId);
+        if (live != null && live.maxOutputTokens > 0) return live.maxOutputTokens;
+        for (AiModelSpec known : ANTHROPIC) if (known.id.equals(modelId)) return known.maxOutputTokens;
+        return 0;
+    }
+
+    /** xAI's window for a model Orbit knows, for a live entry that does not state one. */
+    static int xaiBaselineContext(String modelId) {
+        for (AiModelSpec known : XAI) if (known.id.equals(modelId)) return known.contextWindowTokens;
+        return 0;
+    }
+
     /** The models a provider offers, in picker order. Empty for a provider with no chat yet. */
     public static List<AiModelSpec> modelsFor(String providerId) {
-        if (Prefs.PROVIDER_CHATGPT.equals(providerId)) return CHATGPT;
+        if (Prefs.PROVIDER_CHATGPT.equals(providerId)) return dynamicChatGpt.isEmpty()
+                ? CHATGPT : dynamicChatGpt;
         if (Prefs.PROVIDER_RELAY.equals(providerId)) return RELAY;
         if (Prefs.PROVIDER_LOCAL.equals(providerId)) return LOCAL;
         if (Prefs.PROVIDER_ANTHROPIC.equals(providerId)) return dynamicAnthropic.isEmpty()
@@ -192,9 +247,19 @@ public final class OrbitModelCatalog {
     static void installDynamic(String providerId, List<AiModelSpec> models) {
         if (models == null || models.isEmpty()) return;
         List<AiModelSpec> copy = Collections.unmodifiableList(new ArrayList<>(models));
+        if (Prefs.PROVIDER_CHATGPT.equals(providerId)) dynamicChatGpt = copy;
         if (Prefs.PROVIDER_ANTHROPIC.equals(providerId)) dynamicAnthropic = copy;
         if (Prefs.PROVIDER_XAI.equals(providerId)) dynamicXai = copy;
         if (Prefs.PROVIDER_OPENROUTER.equals(providerId)) dynamicOpenRouter = copy;
+    }
+
+    /** True when a live or cached catalog, rather than the trusted baseline, is installed. */
+    static boolean hasDynamic(String providerId) {
+        if (Prefs.PROVIDER_CHATGPT.equals(providerId)) return !dynamicChatGpt.isEmpty();
+        if (Prefs.PROVIDER_ANTHROPIC.equals(providerId)) return !dynamicAnthropic.isEmpty();
+        if (Prefs.PROVIDER_XAI.equals(providerId)) return !dynamicXai.isEmpty();
+        if (Prefs.PROVIDER_OPENROUTER.equals(providerId)) return !dynamicOpenRouter.isEmpty();
+        return false;
     }
 
     /**
@@ -202,20 +267,24 @@ public final class OrbitModelCatalog {
      * such a catalog does not list right now is kept as it is, so it can be reported unavailable
      * instead of silently becoming a different model.
      */
-    /** True when a live or cached catalog, rather than the trusted baseline, is installed. */
-    static boolean hasDynamic(String providerId) {
-        if (Prefs.PROVIDER_ANTHROPIC.equals(providerId)) return !dynamicAnthropic.isEmpty();
-        if (Prefs.PROVIDER_XAI.equals(providerId)) return !dynamicXai.isEmpty();
-        if (Prefs.PROVIDER_OPENROUTER.equals(providerId)) return !dynamicOpenRouter.isEmpty();
-        return false;
-    }
-
     public static boolean isDynamicProvider(String providerId) {
-        return Prefs.PROVIDER_ANTHROPIC.equals(providerId) || Prefs.PROVIDER_XAI.equals(providerId)
+        return Prefs.PROVIDER_CHATGPT.equals(providerId)
+                || Prefs.PROVIDER_ANTHROPIC.equals(providerId) || Prefs.PROVIDER_XAI.equals(providerId)
                 || Prefs.PROVIDER_OPENROUTER.equals(providerId);
     }
 
+    /**
+     * Whether a model this catalog does not list is kept as chosen. ChatGPT also keeps only its own
+     * GPT ids: older Orbit versions could leave another provider's id or junk beside it.
+     */
+    static boolean keepsUnlisted(String providerId, String modelId) {
+        if (!isDynamicProvider(providerId)) return false;
+        return !Prefs.PROVIDER_CHATGPT.equals(providerId)
+                || modelId != null && modelId.matches("gpt-[0-9][A-Za-z0-9.-]*");
+    }
+
     static void clearDynamicForTest() {
+        dynamicChatGpt = Collections.emptyList();
         dynamicAnthropic = Collections.emptyList();
         dynamicXai = Collections.emptyList();
         dynamicOpenRouter = Collections.emptyList();

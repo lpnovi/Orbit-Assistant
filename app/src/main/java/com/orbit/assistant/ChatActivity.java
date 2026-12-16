@@ -330,6 +330,9 @@ public class ChatActivity extends Activity {
         ConversationStore.Conversation titled = ConversationStore.load(this, conversationId);
         setTitle(titled == null ? ConversationStore.NEW_CHAT_TITLE : titled.title);
         updateAiControls();
+        // At most one small request a day, in the background. The picker reads the result when it
+        // next opens; nothing on screen waits for it or changes because of it.
+        ProviderCatalogRepository.refreshIfStale(this, Prefs.PROVIDER_CHATGPT, null);
         // Before the reload below, so a rebuilt hierarchy is the one the conversation is drawn into
         // rather than one that is replaced immediately afterwards.
         rebuildForNewAppearanceIfNeeded();

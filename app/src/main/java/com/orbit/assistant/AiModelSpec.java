@@ -33,6 +33,8 @@ public final class AiModelSpec {
     public final boolean availabilityVaries;
     /** Official input context window, in tokens; zero only when Orbit does not know it. */
     public final int contextWindowTokens;
+    /** The provider's output ceiling per answer, in tokens; zero when Orbit does not know it. */
+    public final int maxOutputTokens;
     /** Model-level capabilities. Unknown values stay false rather than being guessed. */
     public final boolean vision;
     public final boolean nativeFiles;
@@ -58,6 +60,17 @@ public final class AiModelSpec {
                 int contextWindowTokens, boolean vision, boolean nativeFiles,
                 boolean extractedDocuments, boolean tools, boolean webSearch, boolean streaming,
                 String metadataSource, String availability, AiStrength... strengths) {
+        this(id, displayName, familyLabel, providerId, descriptor, defaultStrength,
+                availabilityVaries, contextWindowTokens, vision, nativeFiles, extractedDocuments,
+                tools, webSearch, streaming, metadataSource, availability, 0, strengths);
+    }
+
+    AiModelSpec(String id, String displayName, String familyLabel, String providerId,
+                String descriptor, AiStrength defaultStrength, boolean availabilityVaries,
+                int contextWindowTokens, boolean vision, boolean nativeFiles,
+                boolean extractedDocuments, boolean tools, boolean webSearch, boolean streaming,
+                String metadataSource, String availability, int maxOutputTokens,
+                AiStrength... strengths) {
         this.id = id;
         this.displayName = displayName;
         this.familyLabel = familyLabel == null ? "" : familyLabel;
@@ -69,6 +82,7 @@ public final class AiModelSpec {
         this.defaultStrength = list.isEmpty() ? null : defaultStrength;
         this.availabilityVaries = availabilityVaries;
         this.contextWindowTokens = Math.max(0, contextWindowTokens);
+        this.maxOutputTokens = Math.max(0, maxOutputTokens);
         this.vision = vision;
         this.nativeFiles = nativeFiles;
         this.extractedDocuments = extractedDocuments;
