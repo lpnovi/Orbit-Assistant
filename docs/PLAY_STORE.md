@@ -51,6 +51,8 @@ The GitHub edition's updater, update channels, verification, and Orbit Local ins
 .\gradlew.bat bundlePlay
 ```
 
+On Linux or macOS: `./gradlew bundlePlay`.
+
 Output: `app/build/outputs/bundle/play/app-play.aab`
 
 The `play` build type is not debuggable, not minified (like `release`), targets API 36, and uses the same `versionCode` and `versionName` as the GitHub build of the same commit.
@@ -61,7 +63,7 @@ Signing:
 - If not, the bundle is built **unsigned** and Gradle prints a warning. Play Console rejects unsigned bundles, so an unsigned bundle cannot reach Play by accident.
 - The `play` build type never uses the `ORBIT_RELEASE_*` key.
 
-To inspect what Play will install, `.\gradlew.bat :app:packagePlayUniversalApk` writes a universal APK derived from the bundle to `app/build/outputs/apk_from_bundle/play/`.
+To inspect what Play will install, `.\gradlew.bat :app:packagePlayUniversalApk` (`./gradlew :app:packagePlayUniversalApk` on Linux or macOS) writes a universal APK derived from the bundle to `app/build/outputs/apk_from_bundle/play/`.
 
 None of the GitHub tasks changed: `assembleDebug`, `assembleRelease`, `app-debug.apk`, `app-release.apk`, and `local-release.apk` are produced exactly as before.
 

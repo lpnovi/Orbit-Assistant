@@ -22,8 +22,8 @@ Both surfaces share conversation history, appearance, preferences, and the actio
 | `app/src/main/res/` | Layouts, drawables, values, `xml/` (widget info, voice interaction service, file paths) |
 | `app/src/main/assets/orbit-extensions/` | Bundled first-party `.orbitext` manifests |
 | `app/src/test/`, `app/src/androidTest/` | Robolectric unit tests and instrumented tests |
-| `tools/build_orbit.ps1` | The real local build entry point (bootstraps JDK 17, Android SDK, Gradle) |
-| `BUILD_ORBIT.cmd` | Double-clickable wrapper around the above |
+| `tools/build_orbit.ps1` | Windows local build entry point (bootstraps JDK 17, Android SDK, Gradle) |
+| `BUILD_ORBIT.cmd` | Double-clickable Windows wrapper around the above |
 | `.github/workflows/build-apk.yml` | Debug APK CI on push to `main` |
 | `.github/workflows/release.yml` | Tag-triggered signed release + verification + GitHub Release |
 | `CHANGELOG.md` | Canonical version-by-version history (also the source of release notes) |
@@ -32,9 +32,16 @@ Both surfaces share conversation history, appearance, preferences, and the actio
 | `docs/MODEL_LIBRARY.md`, `docs/SMART_ROUTING.md` | Provider/model catalog rules, and Auto's routing invariants |
 | `docs/PLAY_STORE.md` | Google Play edition: build, signing, versioning, policy (plus `PLAY_CONSOLE_CHECKLIST.md`, `PLAY_LISTING_DRAFT.md`) |
 | `app/src/github/`, `app/src/play/`, `app/src/testPlay/` | Per-channel `OrbitEdition`, Play manifest/resource overlays, Play-variant tests |
-| `server/` | Optional private OpenAI API relay (Flask + Dockerfile), not part of the APK |
+| `server/` | Optional private OpenAI API relay (FastAPI + Dockerfile), not part of the APK |
 
 ## Build
+
+Orbit is developed on both **Windows** and **Linux** (Arch, the primary machine since 0.8.5.0).
+Both produce the same APKs from the same Gradle wrapper (Gradle 8.11.1, AGP 8.10.1) and the same
+toolchain as CI: JDK 17 (Temurin), Android SDK `platforms;android-36`, `build-tools;35.0.0` and
+`platform-tools`. Neither platform needs Android Studio or an emulator.
+
+### Windows
 
 Local build (produces `Orbit-Assistant-v<version>-debug.apk` in the repo root plus a `.sha256.txt`):
 
@@ -54,6 +61,37 @@ Direct Gradle (for tests or targeted tasks) needs the environment set manually �
 - Gradle — `%LOCALAPPDATA%\OrbitAssistant\BuildTools\gradle-<version>\bin\gradle.bat`, at the version
   pinned in `tools/build_orbit.ps1`
 
+### Linux
+
+Everything lives under `~/Development/Orbit` (the repository is `~/Development/Orbit/Orbit-Assistant`);
+nothing is installed system-wide and nothing starts in the background on its own:
+
+- `JAVA_HOME` — `~/Development/Orbit/toolchain/jdk-17` (portable Temurin 17)
+- `ANDROID_HOME` / `ANDROID_SDK_ROOT` — `~/Development/Orbit/toolchain/android-sdk`, with
+  cmdline-tools **22.0** on purpose (newer cmdline-tools route `sdkmanager` through a separate
+  "Android CLI" that installs its own runtime and telemetry into `~/.android`)
+- `GRADLE_USER_HOME` — `~/Development/Orbit/cache/gradle` (daemon idle timeout 10 minutes; an
+  `init.d` script points Robolectric's downloads at `~/Development/Orbit/cache/m2` instead of `~/.m2`)
+- `ANDROID_USER_HOME` — `~/Development/Orbit/cache/android-user` (debug keystore, adb keys)
+- `local.properties` (git-ignored) holds `sdk.dir`
+
+The machine-local helper `~/Development/Orbit/orbit` sets all of the above itself and is the Linux
+counterpart of `tools/build_orbit.ps1`:
+
+```bash
+~/Development/Orbit/orbit build          # -> Orbit-Assistant-v<version>-debug.apk + .sha256.txt in the repo root
+~/Development/Orbit/orbit test           # :app:testDebugUnitTest
+~/Development/Orbit/orbit install        # adb install -r on the connected phone
+~/Development/Orbit/orbit gradle <task>  # any Gradle task with the Orbit environment
+~/Development/Orbit/orbit stop           # gradlew --stop + adb kill-server
+~/Development/Orbit/orbit doctor         # toolchain, device, git and background-process status
+```
+
+Machine setup and cleanup are documented outside the repository in
+`~/Development/Orbit/LINUX_SETUP.md`. Never point a build at a system JDK, `~/.gradle` or `~/.m2`.
+
+### Tasks (both platforms)
+
 Useful tasks: `assembleDebug`, `testDebugUnitTest`. `assembleRelease` deliberately fails unless all
 four `ORBIT_RELEASE_*` values are present. `bundlePlay` builds the Google Play App Bundle
 (`app/build/outputs/bundle/play/app-play.aab`), signed with the separate `ORBIT_UPLOAD_*` key when
@@ -61,21 +99,41 @@ configured and unsigned otherwise. `testPlayUnitTest` runs only the `Play*Test` 
 `app/src/testPlay` against the Play variant. Unit tests simulate API 35 by default
 (`app/src/test/resources/robolectric.properties`): Robolectric needs Java 21 to simulate API 36.
 
-## Windows / Gradle process cleanup
+Debug APKs are signed with each machine's own debug key, so a debug build from one machine cannot
+update a debug install made from the other; uninstall first (back up inside Orbit) or reuse one
+debug keystore on both. Release signing is unaffected: CI signs releases from repository secrets.
 
-Orbit development runs on Windows and Gradle uses OpenJDK processes. To reduce stale Java/Gradle
-processes interfering with Claude Desktop or Windows app-package updates:
+### Tests must not depend on the platform
+
+The suite runs on Windows, Linux and CI's Ubuntu. Keep it that way:
+
+- Two real saves in a test can share a millisecond on a fast machine. A test that asserts
+  newest/oldest order through real save paths calls `TestClock.nextMillisecond()` between them; a
+  test that only needs fixed times writes exact rows (`OrbitVaultStoreTest.write`). Never weaken the
+  ordering assertion instead.
+- File paths: Windows canonical paths use `\`, so androidx `FileProvider` resolves no root in a JVM
+  test there, while on Linux it resolves exactly as on a phone. Tests that depend on it must pass
+  fully where `File.separatorChar == '/'` and may accept only the FileProvider-stage failure on
+  Windows (see `ComponentInstallHandoffTest`).
+- Never assume directory listing order, line endings or path separators.
+
+## Gradle process cleanup (both platforms)
+
+Gradle uses OpenJDK daemon processes. To keep stale Java/Gradle processes from lingering (on
+Windows they also interfere with Claude Desktop and Windows app-package updates):
 
 - Reuse Gradle normally while actively implementing and testing. Do not disable the Gradle daemon
   globally.
 - Do not run unnecessary concurrent Gradle builds.
 - After a task is completely finished — including the final full test suite, APK builds, release
-  verification, commit/tag/push, and any other Gradle-dependent work — run `gradlew --stop`.
+  verification, commit/tag/push, and any other Gradle-dependent work — run `gradlew --stop`
+  (on Linux, `~/Development/Orbit/orbit stop`, which also stops the adb server).
 - Run that only after no further Gradle work is required for the task.
-- Do not kill arbitrary `java.exe`, `javaw.exe`, Android Studio, or Windows/system processes as
+- Do not kill arbitrary `java`/`java.exe`/`javaw.exe`, Android Studio, or system processes as
   routine cleanup.
 - If Claude or the computer crashes during a Gradle build, a stale OpenJDK/Gradle process may remain.
-  On the next session, diagnose that process before building again.
+  On the next session, diagnose that process before building again (Linux:
+  `~/Development/Orbit/orbit doctor`).
 - A Windows filesystem/app-package lock is an environment problem, not a reason to reset Git, delete
   source/build files, or modify Orbit code.
 
@@ -263,8 +321,9 @@ code, and never let the Play edition install Orbit Local. See `docs/PLAY_STORE.m
 
 ## Testing and reporting
 
-There is no emulator in this environment. Verification is: build succeeds, unit tests pass, then the
-user installs the debug APK on a physical Galaxy S25 Ultra.
+There is no emulator on either machine. Verification is: build succeeds, unit tests pass, then the
+user installs the debug APK on a physical Galaxy S25 Ultra (on Linux, `~/Development/Orbit/orbit install`
+over USB debugging; on Windows, by copying the APK to the phone).
 
 After each piece of work, report in this order:
 
