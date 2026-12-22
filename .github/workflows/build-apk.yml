@@ -43,6 +43,21 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Run unit tests
+        id: unit_tests
+        shell: bash
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Upload unit test reports
+        if: failure() && steps.unit_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Orbit-Assistant-v${{ steps.app_version.outputs.version }}-test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest
+          if-no-files-found: warn
+
       - name: Build debug APK
         run: ./gradlew --no-daemon clean assembleDebug
 
